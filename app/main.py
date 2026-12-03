@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+from threading import Event, Thread
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -10,6 +11,7 @@ from app.core.taxonomy import load_taxonomy_yaml, upsert_lane_taxonomy
 from app.db.repositories.lanes import upsert_lane
 from app.db.session import SessionLocal, healthcheck
 from app.execution.runner import LaneExecutor
+from app.learning.netflow import monitor
 
 
 @asynccontextmanager
@@ -26,9 +28,16 @@ async def lifespan(app: FastAPI):
             upsert_lane_taxonomy(session, lane_id, load_taxonomy_yaml(lane_id))
     app.state.lanes = lanes
     app.state.pools = {key: LaneExecutor(key) for key in lanes}
+    stop = Event()
+    learning_thread = Thread(target=monitor, args=(stop,), name="netflow-reviews")
+    if "netflow" in lanes:
+        learning_thread.start()
     try:
         yield
     finally:
+        stop.set()
+        if learning_thread.is_alive():
+            learning_thread.join()
         for pool in app.state.pools.values():
             pool.shutdown()
 

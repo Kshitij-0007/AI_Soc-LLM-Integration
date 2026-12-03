@@ -68,7 +68,8 @@ def _read_json(path: Path) -> object:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _load(model_dir: Path) -> LoadedModel:
+def load_artifact(model_dir: Path) -> LoadedModel:
+    """Read a booster without replacing the cached model used by upload workers."""
     manifest = load_manifest(model_dir)
     model_file = model_dir / manifest.model_file
     if not model_file.is_file():
@@ -118,7 +119,7 @@ def load_model(model_path: str | Path, threads: int | None = None) -> LoadedMode
         cached = _cache.get(manifest.lane_id)
         if cached and cached[0] == model_file and cached[1] == modified:
             return cached[2]
-        loaded = _load(model_dir)
+        loaded = load_artifact(model_dir)
         if threads:
             loaded.booster.set_param({"nthread": threads})
         _cache[manifest.lane_id] = (model_file, modified, loaded)

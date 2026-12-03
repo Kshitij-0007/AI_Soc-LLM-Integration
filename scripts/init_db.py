@@ -35,7 +35,7 @@ def main():
     print(f"Target database: {engine.url.database}")
     with engine.begin() as conn:
         initialize(conn)
-    print("Verified all 12 application tables.")
+    print(f"Verified all {len(Base.metadata.tables)} application tables.")
 
 
 if __name__ == "__main__":

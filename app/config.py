@@ -17,6 +17,13 @@ class Settings(BaseSettings):
     ENABLED_LANES: list[str] | None = None
     APP_ENV: str = Field(default="dev")
     STORE_RAW: bool = Field(default=False)
+    NETFLOW_RETRAIN_ACCURACY: float = Field(default=0.90, gt=0, le=1)
+    NETFLOW_RELEASE_ACCURACY: float = Field(default=0.92, gt=0, le=1)
+    NETFLOW_MIN_REVIEW_ROWS: int = Field(default=100, ge=1)
+    NETFLOW_MAX_REPLAY_PATTERNS: int = Field(default=50000, ge=100)
+    NETFLOW_REVIEW_INBOX: Path = PROJECT_DIR / "data" / "reviewed" / "netflow"
+    NETFLOW_REVIEW_INTERVAL_SECONDS: int = Field(default=300, ge=1)
+    NETFLOW_REPLAY_ROOT: Path = PROJECT_DIR / "data/raw/netflow/real/public-100k"
     MAX_UPLOAD_MB: int = Field(default=200)
 
     LLM_BASE_URL: str = Field(default="http://localhost:1234/v1")

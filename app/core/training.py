@@ -83,6 +83,9 @@ def classification_metrics(
     class_labels: list[str],
 ) -> dict:
     """Accuracy, macro-F1, per-class scores, confusion matrix, attack-vs-benign."""
+    # Filtered DataFrames can retain sparse indices. Each prediction belongs to
+    # the truth at the same position, regardless of either pandas index.
+    y_true, y_pred = np.asarray(y_true), np.asarray(y_pred)
     labels = np.arange(len(class_labels))
     precision, recall, f1, support = precision_recall_fscore_support(
         y_true, y_pred, labels=labels, zero_division=0

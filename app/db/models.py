@@ -2,6 +2,7 @@ from sqlalchemy import (
     ARRAY,
     JSON,
     UUID,
+    BigInteger,
     Boolean,
     Column,
     DateTime,
@@ -12,9 +13,36 @@ from sqlalchemy import (
     Text,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import declarative_base
 
 Base = declarative_base()
+
+
+class NetflowReviewBatch(Base):
+    __tablename__ = "netflow_review_batches"
+    digest = Column(Text, primary_key=True)
+    source = Column(Text, nullable=False)
+    model_id = Column(UUID, ForeignKey("model_versions.model_id"), nullable=False)
+    feature_version = Column(Text, nullable=False)
+    reviewed_at = Column(
+        DateTime(timezone=True), server_default=text("now()"), nullable=False
+    )
+    total = Column(Integer, nullable=False)
+    correct = Column(Integer, nullable=False)
+    decision = Column(JSONB(none_as_null=True))
+
+
+class NetflowPatternMemory(Base):
+    __tablename__ = "netflow_pattern_memory"
+    feature_version = Column(Text, primary_key=True)
+    fingerprint = Column(Text, primary_key=True)
+    features = Column(JSONB, nullable=False)
+    reviewed_label = Column(Text, nullable=False)
+    last_batch = Column(
+        Text, ForeignKey("netflow_review_batches.digest"), nullable=False
+    )
+    observations = Column(BigInteger, nullable=False)
 
 
 # ----- lanes -----

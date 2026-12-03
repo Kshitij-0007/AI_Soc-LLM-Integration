@@ -1,0 +1,74 @@
+"""Reproduce the reviewed and reserved public samples used by NetFlow learning."""
+
+import argparse
+import hashlib
+import tempfile
+from pathlib import Path
+from urllib.request import urlopen
+
+from fetch_netflow_benchmark import read_range
+
+BASE = Path(__file__).resolve().parents[1] / "data/raw/netflow/real"
+CIC = (
+    "https://huggingface.co/datasets/baalajimaestro/CICDDoS2019/resolve/"
+    "1b3677ee26ba69caa5a9c1ba91cc75cec7ad976e/"
+)
+UNSW = (
+    "https://huggingface.co/datasets/Mireu-Lab/UNSW-NB15/resolve/"
+    "3eb02c4a0a29866b7abcb5ef77c45cf4fcc8f6b0/test.csv"
+)
+
+
+def sample(remote):
+    header, size = read_range(CIC + remote, 0, 4095)
+    lines = [header.splitlines()[0]]
+    for pct in (6, 22, 39, 58, 76, 93):
+        offset = size * pct // 100
+        data, _ = read_range(CIC + remote, offset, min(offset + 524287, size - 1))
+        lines.extend(data.splitlines()[1:-1])
+    return b"\n".join(lines) + b"\n"
+
+
+def ensure(path, digest, fetch):
+    if path.exists():
+        if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+            raise ValueError(f"Existing file differs from the pinned capture: {path}")
+        return
+    data = fetch()
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise ValueError(f"Publisher checksum mismatch: {path.name}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+        stream.write(data)
+    Path(stream.name).replace(path)
+
+
+def download_unsw():
+    with urlopen(UNSW, timeout=90) as stream:
+        return stream.read(32293019)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--replay-root", type=Path, default=BASE / "public-100k")
+    args = parser.parse_args()
+    ensure(
+        args.replay_root / "independent/unsw-nb15.csv",
+        "bec7dd5ec88dc2a0ccc7a07879d338395ed7421750f675fd0339e07dfe0648fa",
+        download_unsw,
+    )
+    ensure(
+        BASE / "learning-2019/holdout/LDAP.csv",
+        "e6b6ab23f39f437d7fe0dbf8d7ac22a64e9cb680ffa886cc02c32cffb2a68b62",
+        lambda: sample("03-11/LDAP.csv"),
+    )
+    ensure(
+        BASE / "learning-2019/review/DrDoS_DNS.csv",
+        "b4143fd2dd20765e212b9e36f22a5db70b56192b5861a40b6e30a968de1e2f02",
+        lambda: sample("01-12/DrDoS_DNS.csv"),
+    )
+    ensure(
+        BASE / "learning-2019/review/DrDoS_NTP.csv",
+        "2212ab3de6872fd039c6b20663ec11979b797824e16be0cddfca0234e18d514a",
+        lambda: sample("01-12/DrDoS_NTP.csv"),
+    )

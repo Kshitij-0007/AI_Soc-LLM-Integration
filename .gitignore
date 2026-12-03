@@ -5,6 +5,7 @@ __pycache__/
 *.pyc
 .data/
 /data/uploads/
+/data/reviewed/
 /data/processed/
 /models/*/*
 /outputs/**

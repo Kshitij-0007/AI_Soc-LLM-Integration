@@ -1,0 +1,211 @@
+"""Trusted review ingestion and threshold-triggered NetFlow replacement."""
+
+import json
+import logging
+import tempfile
+from pathlib import Path
+from uuid import uuid4
+
+from app.config import PROJECT_DIR, settings
+from app.core.predictor import check_feature_set, load_artifact, load_model
+from app.db.models import NetflowReviewBatch
+from app.db.repositories import learning as repo
+from app.db.repositories.model_versions import (
+    activate_model,
+    create_model_version,
+    get_active_model_per_lane,
+)
+from app.db.session import SessionLocal
+from app.lanes.netflow import relearning as learner
+from app.lanes.netflow.features import FEATURE_SET_VERSION
+
+logger = logging.getLogger(__name__)
+BENCHMARK_2019 = PROJECT_DIR / "data/raw/netflow/real/learning-2019"
+FINAL_DIGEST = "e6b6ab23f39f437d7fe0dbf8d7ac22a64e9cb680ffa886cc02c32cffb2a68b62"
+CTU_CAPTURE_DIR = PROJECT_DIR / "data/raw/netflow/real/ctu-dec03"
+CTU_EVALUATION_DIGESTS = {
+    "validation-50.csv": (
+        "957fbc1a1816c7eb501681943b15e9e5bdfacb37b007cbfeaf0cfa311ccffd87"
+    ),
+    "final-51.csv": "9be457281c3983ab09aaec427b99b619f72608390d262f9f01e3f014222f1208",
+    "final-54.csv": "e66eb6865c3a0f1528b03b195621230216c893b55616a3b4381a7ea3d00df826",
+}
+REVIEW_DIGESTS = {
+    "b4143fd2dd20765e212b9e36f22a5db70b56192b5861a40b6e30a968de1e2f02",
+    "2212ab3de6872fd039c6b20663ec11979b797824e16be0cddfca0234e18d514a",
+}
+
+
+def ingest(path: Path, source: str) -> dict:
+    if path.stat().st_size > settings.MAX_UPLOAD_MB * 1024 * 1024:
+        raise ValueError("Reviewed capture exceeds configured upload limit")
+    digest = learner.file_digest(path)
+    with SessionLocal.begin() as session:
+        if not repo.acquire_learning_lock(session):
+            return {"state": "busy"}
+        existing = repo.find_batch(session, digest)
+        if existing is not None:
+            return existing.decision or {"state": "pending"}
+        root = settings.NETFLOW_REPLAY_ROOT
+        reserved = {
+            e["sha256"] for e in json.loads((root / "sources.json").read_text())
+        }
+        reserved.update(
+            [FINAL_DIGEST, learner.file_digest(root / "independent/unsw-nb15.csv")]
+        )
+        reserved.update(CTU_EVALUATION_DIGESTS.values())
+        if digest in reserved:
+            raise ValueError(
+                "Replay and benchmark files cannot be imported as feedback"
+            )
+        frame = learner.reviewed_frame(path, ddos2019=digest in REVIEW_DIGESTS)
+        if learner.file_digest(path) != digest:
+            raise ValueError("Capture changed during review ingestion")
+        active = get_active_model_per_lane(session).get("netflow")
+        if active is None:
+            raise ValueError("NetFlow has no active model")
+        model = load_model(active.model_path)
+        check_feature_set(model, FEATURE_SET_VERSION)
+        predictions = learner.infer(model, frame.X)
+        batch = NetflowReviewBatch(
+            digest=digest,
+            source=source,
+            model_id=active.model_id,
+            feature_version=FEATURE_SET_VERSION,
+            total=len(predictions),
+            correct=int((predictions == frame.y.to_numpy()).sum()),
+        )
+        repo.record_batch(session, batch, learner.memory_rows(frame, digest))
+    return {"state": "pending", "digest": digest}
+
+
+def check_pending() -> dict:
+    with SessionLocal.begin() as session:
+        if not repo.acquire_learning_lock(session):
+            return {"state": "busy"}
+        active = get_active_model_per_lane(session).get("netflow")
+        if active is None:
+            return {"state": "no_active_model"}
+        pending = repo.pending_batches(session, active.model_id, FEATURE_SET_VERSION)
+        n = sum(b.total for b in pending)
+        if n < settings.NETFLOW_MIN_REVIEW_ROWS:
+            return {"state": "waiting_for_reviews", "rows": n}
+        accuracy = sum(b.correct for b in pending) / n
+        decision = {
+            "rows": n,
+            "review_accuracy": accuracy,
+            "incumbent": active.version,
+            "trigger": settings.NETFLOW_RETRAIN_ACCURACY,
+        }
+        if accuracy < settings.NETFLOW_RETRAIN_ACCURACY:
+            decision.update(train_replacement(session, active))
+        else:
+            decision["state"] = "above_trigger"
+        pending[0].decision = decision
+        for batch in pending[1:]:
+            batch.decision = {
+                "state": decision["state"],
+                "decision_batch": pending[0].digest,
+            }
+        return decision
+
+
+def train_replacement(session, active):
+    final = BENCHMARK_2019 / "holdout/LDAP.csv"
+    if learner.file_digest(final) != FINAL_DIGEST:
+        raise ValueError("Reserved CIC-DDoS2019 capture digest mismatch")
+    root = settings.NETFLOW_REPLAY_ROOT
+    tests = learner.benchmark_sets(root, final)
+    if CTU_CAPTURE_DIR.exists():
+        for name, digest in CTU_EVALUATION_DIGESTS.items():
+            path = CTU_CAPTURE_DIR / name
+            if learner.file_digest(path) != digest:
+                raise ValueError(f"CTU regression capture digest mismatch: {name}")
+            capture = learner.reviewed_frame(path)
+            tests[f"CTU {name}"] = (capture.X, capture.y, False)
+    memory = repo.reviewed_patterns(
+        session, FEATURE_SET_VERSION, settings.NETFLOW_MAX_REPLAY_PATTERNS
+    )
+    memory, review_test = learner.split_memory(memory)
+    if not memory or review_test[0].empty:
+        return {"state": "insufficient_distinct_patterns"}
+    tests["Reserved reviewed patterns"] = review_test
+    incumbent = load_model(active.model_path)
+    old = learner.compare(incumbent, tests)
+    version = "review-" + uuid4().hex
+    with tempfile.TemporaryDirectory(dir=settings.models_path) as scratch:
+        try:
+            artifact = learner.fit(
+                root, memory, tests, Path(scratch), version, incumbent
+            )
+        except learner.NoEligiblePatternsError as exc:
+            return {"state": "insufficient_distinct_patterns", "reason": str(exc)}
+        model = load_artifact(artifact)
+        if set(model.class_labels) != set(active.class_labels):
+            return {"state": "rejected", "failures": ["Changed native label set"]}
+        new = learner.compare(model, tests)
+        failures = learner.passes_gate(old, new, settings.NETFLOW_RELEASE_ACCURACY)
+        result = {
+            "candidate": version,
+            "target": settings.NETFLOW_RELEASE_ACCURACY,
+            "incumbent_scores": old,
+            "candidate_scores": new,
+            "failures": failures,
+        }
+        if failures:
+            return dict(state="rejected", **result)
+        # Serialize the final switch against another activation of this lane.
+        current = repo.lock_active(session)
+        if current != active.model_id:
+            return dict(state="superseded", **result)
+        model.metrics["capture_evaluations"] = new
+        (artifact / "metrics.json").write_text(json.dumps(model.metrics, indent=2))
+        dest = settings.models_path / "netflow_model" / version
+        row = create_model_version(
+            session,
+            "netflow",
+            version,
+            str(dest.relative_to(PROJECT_DIR)),
+            model.class_labels,
+            model.feature_list,
+            model.train_stats,
+            model.metrics,
+            model.manifest.data_source,
+        )
+        activate_model(session, row.model_id)
+        # Both registry writes have flushed. A failed rename rolls them back;
+        # other workers can only see the new version after the transaction commits.
+        artifact.rename(dest)
+        return dict(state="activated", **result)
+
+
+def monitor(stop):
+    """Each process may poll; the database serializes learning work."""
+    processed = {}
+    while not stop.is_set():
+        try:
+            inbox = settings.NETFLOW_REVIEW_INBOX
+            inbox.mkdir(parents=True, exist_ok=True)
+            if inbox.resolve().is_relative_to(settings.uploads_path.resolve()):
+                raise ValueError("Trusted feedback inbox must be separate from uploads")
+            paths = sorted(inbox.glob("*.csv"))
+            processed = {path: processed[path] for path in paths if path in processed}
+            for path in paths:
+                if stop.is_set():
+                    return
+                try:
+                    stat = path.stat()
+                    signature = (stat.st_ino, stat.st_mtime_ns, stat.st_size)
+                    if processed.get(path) == signature:
+                        continue
+                    receipt = ingest(path, path.name)
+                    if receipt["state"] != "busy":
+                        processed[path] = signature
+                    if "digest" in receipt:
+                        check_pending()
+                except (ValueError, OSError):
+                    logger.exception("Invalid reviewed capture %s", path.name)
+            check_pending()
+        except Exception:
+            logger.exception("NetFlow learning check failed; retrying next interval")
+        stop.wait(settings.NETFLOW_REVIEW_INTERVAL_SECONDS)

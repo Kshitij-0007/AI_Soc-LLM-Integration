@@ -16,6 +16,67 @@ With the server running, execute `python scripts/smoke_test.py` in another termi
 
 Open `http://127.0.0.1:8000/docs` for the upload form. The multipart fields are `files[]` and `lanes[]`, with one lane per file in matching order. `GET /api/health` checks database connectivity and `GET /api/models` lists the active model. LLM and PDF reporting are outside this local setup.
 
+## Learning from reviewed NetFlow traffic
+
+The running API checks `data/reviewed/netflow/` every five minutes. Give write
+access to reviewers only. Submit representative CSV captures with verified
+native family labels, including BENIGN. Write to a temporary name and rename
+the complete file to `.csv`. Ordinary upload clients continue to score files
+through the existing API. Their predictions supply no ground truth. Results on
+a corrections-only or attack-enriched sample describe that sample's mix.
+
+Apply migrations with `python scripts/init_db.py`. For a new installation,
+download the public replay inputs using the 100k recipe in the
+[lane guide](app/lanes/netflow/README.md), then run
+`python scripts/fetch_learning_checks.py` for the pinned independent files.
+The current workspace already has these inputs. Start the API to run the
+watcher. For immediate ingestion or a status check, use:
+
+```powershell
+python scripts/review_netflow.py reviewed.csv --source "SOC review, capture 42"
+python scripts/review_netflow.py --status
+```
+
+1. Score the reviewed flow features with the current active model and compare
+   the predicted family against the supplied outcome. PostgreSQL stores batch
+   provenance, model ID, row counts and the decision in `netflow_review_batches`.
+   The file digest makes repeat submissions idempotent.
+2. Store distinct numeric feature vectors and their labels in
+   `netflow_pattern_memory`. Repeated patterns increment observation counts.
+   The latest unambiguous reviewed label wins. Conflicting labels for one
+   vector within a file are skipped for training. The table stores features
+   under the version of the feature extractor that generated them.
+3. When at least `NETFLOW_MIN_REVIEW_ROWS` (default 100) newly reviewed flows
+   for the active model accumulate, compare their family accuracy with
+   `NETFLOW_RETRAIN_ACCURACY` (default 0.90; set to 0.85 for an 85% trigger).
+   A drop below the threshold fits a new XGBoost ensemble using a reproducible
+   sample of baseline captures and up to 50,000 recent reviewed patterns.
+   Verified training patterns the active model misclassifies receive twice the
+   replay weight of correctly classified patterns in the same class.
+   A stable fingerprint split reserves about one fifth of those patterns
+   for validation. Training excludes feature matches against evaluation data,
+   including matches introduced by missing-feature augmentation.
+4. Evaluate both versions on the same captures. Automatic promotion requires
+   at least `NETFLOW_RELEASE_ACCURACY` (default 0.92) on each set and no decrease
+   in accuracy, supported-class macro-F1 or attack recall, or increase in benign
+   false positives. The UNSW check measures binary attack detection. Other
+   checks measure native family classification on mapped labels. Store the scores
+   and failed criteria in PostgreSQL. Rejected candidate files are temporary.
+   Passing candidates switch through a registry transaction after an incumbent
+   check. In-flight scoring may complete using the previously selected model.
+
+   When the CTU-13 capture pack is installed in
+   `data/raw/netflow/real/ctu-dec03/`, its three pinned evaluation CSVs also
+   participate in future promotion decisions. The review importer blocks their
+   file digests. Individual experimental runs and capture manifests record which
+   captures were sealed for each round.
+
+The watcher runs during the API lifespan and resumes pending reviews when it
+starts. PostgreSQL serializes training across workers. The CLI can process
+pending batches without the API. Repeated benchmark use makes those captures
+regression tests; reserve fresh, representative labeled sensor traffic to assess
+real deployment accuracy.
+
 ## Uploaded datasets
 
 Each API run stores original files in `data/uploads/<run_id>/raw/` and creates
@@ -49,8 +110,8 @@ last window. A late record from a closed minute, an invalid required value or an
 oversized window stops the scorer. The caller is responsible for buffering,
 replay and storing outputs. This entry point scores locally without PostgreSQL.
 
-The proposed target is at least 90% binary accuracy on each independent labeled
-capture, with 95% as the goal. Record attack recall, benign false positives,
+The release target is at least 92% accuracy on each labeled capture using its
+documented family or binary task. Record attack recall, benign false positives,
 per-family support, and input rejection rates alongside accuracy. Reserve
 untouched captures for the final check. A deployment decision also requires
 collector-specific tests for delayed flow exports, idle periods, restart and
