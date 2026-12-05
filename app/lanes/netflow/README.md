@@ -18,14 +18,44 @@ canonical columns in `spec.yaml` (`adapters.py`):
 Other layouts must use the canonical names, otherwise the job fails with
 `missing required columns: ...`.
 
-## Features (feature set 2)
+## Features and version compatibility
 
-30 behavioural features, `features.py`: log sizes and duration, derived
+The 30 version 2 behavioural features in `features.py` cover log sizes and duration, derived
 rates, bytes per packet, direction shares, "no response", TCP flags seen,
 protocol, port service group, and source context per 60 s (flows, distinct
 destination IPs/ports, no-response share, same-port share, flows per pair).
 No IPs, raw ports or timestamps. Missing values stay NaN (XGBoost handles
 them natively).
+
+Feature set 4 contains 35 numeric inputs. Version 3 added destination fan-in
+and the previous same-pair gap within a minute. Version 4 adds the number and
+fraction of peers with unanswered flows on the same destination port and the
+inbound flow count for a destination and port. Every API upload and offline
+evaluation uses the same feature builder. Reviewed version 2 and 3 vectors
+remain usable with missing values for columns their original exporter omitted.
+
+## First-pass evaluation, 6 December 2026
+
+The registry serves `public-10k-v1`. The GPU-trained replacement
+`netflow-2026.12.06-r2` used 161,601 original rows plus 161,552 augmented
+copies. Its 0.543339 alert threshold was fixed on IoT-23 development captures.
+It failed 45 release criteria on the evaluation suite at training time.
+Two separate capture samples acquired after the fit supply these first-pass
+measurements. Both are historical public lab captures.
+
+| Sample | Active model | Replacement | Denominator |
+|---|---:|---:|---|
+| CIC-DDoS2019 UDP, attacks detected | 0 | 6,650 | 6,650 attacks |
+| CIC-IDS2017 Monday, false alerts | 381 (3.96%) | 400 (4.16%) | 9,620 benign flows |
+
+On the M43 regression the replacement detected 10,985 of 10,987 attacks.
+It detected 895 of 9,197 on M3. All 6,650 UDP rows and 9,111 Monday rows had feature signatures absent
+from the fit and development sets. The candidate flagged 150 of those
+9,111 benign rows (1.65%). The 92% per-capture accuracy and 1%
+false-positive objectives remain unmet. The immutable local evaluation is in
+`outputs/evaluation/netflow-2026.12.06-r2/`. Both new samples are now
+reserved for regression. See the [release report](../../../docs/netflow-release-2026-12-06.pdf)
+for the data flow, ER diagram and per-capture evidence.
 
 ## Public 100k model
 

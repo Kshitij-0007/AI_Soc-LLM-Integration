@@ -13,8 +13,8 @@ from app.core import predictor
 from app.core.validator import validate
 from app.lanes.netflow.adapters import to_canonical
 from app.lanes.netflow.features import (
+    COMPATIBLE_FEATURE_SETS,
     CONTEXT_WINDOW,
-    FEATURE_SET_VERSION,
     build_features,
 )
 from app.lanes.netflow.train import load_spec
@@ -56,7 +56,7 @@ def closed_windows(records: Iterable[dict], max_rows: int) -> Iterator[list[dict
 def score_feed(records: Iterable[dict], model_path: Path, max_rows: int):
     spec = load_spec()
     model = predictor.load_model(model_path)
-    predictor.check_feature_set(model, FEATURE_SET_VERSION)
+    predictor.check_feature_set(model, COMPATIBLE_FEATURE_SETS)
     for window in closed_windows(records, max_rows):
         frame, _ = to_canonical(pd.DataFrame(window))
         checked = validate(frame, spec)
@@ -73,6 +73,7 @@ def score_feed(records: Iterable[dict], model_path: Path, max_rows: int):
                 "predicted_class": result["predicted_class"],
                 "class_probabilities": result["class_probabilities"],
                 "confidence": result["confidence"],
+                "attack_score": 1.0 - result["class_probabilities"]["BENIGN"],
             }
 
 

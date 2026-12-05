@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import json
 import tempfile
 from pathlib import Path
 from urllib.request import urlopen
@@ -20,11 +21,15 @@ UNSW = (
 
 
 def sample(remote):
-    header, size = read_range(CIC + remote, 0, 4095)
+    return sample_url(CIC + remote)
+
+
+def sample_url(url):
+    header, size = read_range(url, 0, 4095)
     lines = [header.splitlines()[0]]
     for pct in (6, 22, 39, 58, 76, 93):
         offset = size * pct // 100
-        data, _ = read_range(CIC + remote, offset, min(offset + 524287, size - 1))
+        data, _ = read_range(url, offset, min(offset + 524287, size - 1))
         lines.extend(data.splitlines()[1:-1])
     return b"\n".join(lines) + b"\n"
 
@@ -52,6 +57,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--replay-root", type=Path, default=BASE / "public-100k")
     args = parser.parse_args()
+    updates = BASE.parents[3] / "configs/netflow_capture_updates.json"
+    for entry in json.loads(updates.read_text(encoding="utf-8"))["cic"]:
+        ensure(
+            BASE / "learning-2019/holdout" / entry["file"],
+            entry["sha256"],
+            lambda url=entry["url"]: sample_url(url),
+        )
     ensure(
         args.replay_root / "independent/unsw-nb15.csv",
         "bec7dd5ec88dc2a0ccc7a07879d338395ed7421750f675fd0339e07dfe0648fa",

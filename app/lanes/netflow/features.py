@@ -1,4 +1,4 @@
-"""Per-flow features for the NetFlow lane (feature set 2).
+"""Per-flow NetFlow features with append-only feature versions.
 
 Design rules, chosen so a model trained on one network keeps working on
 another:
@@ -28,11 +28,25 @@ import pandas as pd
 from app.core.contracts import FeatureFrame
 from app.core.lane_spec import LaneSpec
 
-FEATURE_SET_VERSION = "2"
+FEATURE_SET_VERSION = "4"
+COMPATIBLE_FEATURE_SETS = ("2", "3", FEATURE_SET_VERSION)
 CONTEXT_WINDOW = "60s"
 
 ADMIN_PORTS = {
-    21, 22, 23, 135, 139, 445, 1433, 1521, 3306, 3389, 5432, 5900, 5985, 5986,
+    21,
+    22,
+    23,
+    135,
+    139,
+    445,
+    1433,
+    1521,
+    3306,
+    3389,
+    5432,
+    5900,
+    5985,
+    5986,
 }
 WEB_PORTS = {80, 443, 8000, 8080, 8443}
 INFRA_PORTS = {53, 67, 68, 88, 123, 161, 389, 636}
@@ -63,15 +77,23 @@ CONTEXT_FEATURES = [
     "pair_log_flows_per_window",
 ]
 
-FEATURE_COLUMNS = (
+V2_COLUMNS = (
     FLOW_FEATURES + FLAG_FEATURES + PROTOCOL_FEATURES + PORT_FEATURES + CONTEXT_FEATURES
 )
+TIMING_FEATURES = ["dst_log_unique_sources", "pair_log_previous_gap_ms"]
+V3_COLUMNS = V2_COLUMNS + TIMING_FEATURES
+PEER_FEATURES = [
+    "src_port_log_unanswered_peers",
+    "src_port_unanswered_peer_share",
+    "dst_port_log_inbound_flows",
+]
+FEATURE_COLUMNS = V3_COLUMNS + PEER_FEATURES
 
 # Feature groups an exporter may be unable to provide. Training adds copies
 # with these blanked so the model copes when an upload lacks them.
 OPTIONAL_FEATURE_GROUPS = {
     "flags": FLAG_FEATURES,
-    "context": CONTEXT_FEATURES,
+    "context": CONTEXT_FEATURES + TIMING_FEATURES + PEER_FEATURES,
     "ports": PORT_FEATURES,
 }
 
@@ -108,7 +130,11 @@ def _context_features(
     no_response: pd.Series,
 ) -> pd.DataFrame:
     """Per source IP and minute: volume, fan-out and failure share."""
-    context = pd.DataFrame(np.nan, index=df.index, columns=CONTEXT_FEATURES)
+    context = pd.DataFrame(
+        np.nan,
+        index=df.index,
+        columns=CONTEXT_FEATURES + TIMING_FEATURES + PEER_FEATURES,
+    )
     if not {"timestamp", "src_ip", "dst_ip"} <= set(df.columns):
         return context
 
@@ -144,6 +170,33 @@ def _context_features(
     context.loc[usable, "src_same_port_share"] = same_port / flows
     pair = frame.groupby(["src", "bucket", "dst"], sort=False)["port"].transform("size")
     context.loc[usable, "pair_log_flows_per_window"] = np.log1p(pair.astype(float))
+    # Live and batch scoring both observe closed event-minute windows.
+    context.loc[usable, "dst_log_unique_sources"] = np.log1p(
+        frame.groupby(["dst", "bucket"], sort=False)["src"].transform("nunique")
+    )
+    ordered = frame.assign(time=times[usable]).sort_values("time", kind="stable")
+    gaps = ordered.groupby(["src", "dst", "bucket"], sort=False)["time"].diff()
+    context["pair_log_previous_gap_ms"] = np.log1p(gaps.dt.total_seconds() * 1000)
+    port_known = frame.loc[dst_port[usable].notna()].copy()
+    # Count endpoints once even when an exporter emits several records per peer.
+    port_known["observed_peer"] = port_known["dst"].where(
+        port_known.no_response.notna()
+    )
+    port_known["unanswered_peer"] = port_known["dst"].where(
+        port_known.no_response.eq(1)
+    )
+    by_service = port_known.groupby(["src", "bucket", "port"], sort=False)
+    observed = by_service["observed_peer"].transform("nunique")
+    unanswered = by_service["unanswered_peer"].transform("nunique").where(observed > 0)
+    context["src_port_log_unanswered_peers"] = np.log1p(unanswered)
+    context["src_port_unanswered_peer_share"] = unanswered / observed.where(
+        observed > 0
+    )
+    context["dst_port_log_inbound_flows"] = np.log1p(
+        port_known.groupby(["dst", "bucket", "port"], sort=False)["src"].transform(
+            "size"
+        )
+    )
     return context
 
 

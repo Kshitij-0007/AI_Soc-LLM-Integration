@@ -30,6 +30,9 @@ class NetflowReviewBatch(Base):
     )
     total = Column(Integer, nullable=False)
     correct = Column(Integer, nullable=False)
+    actual_attacks = Column(Integer)
+    detected_attacks = Column(Integer)
+    false_alerts = Column(Integer)
     decision = Column(JSONB(none_as_null=True))
 
 

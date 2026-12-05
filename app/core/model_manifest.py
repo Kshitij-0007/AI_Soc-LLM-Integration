@@ -18,7 +18,10 @@ inferred: model.json or model.ubj, median imputation.
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -29,8 +32,24 @@ NETFLOW_FOLDER = "netflow_model"
 
 
 def model_version_dir(models_dir: Path, lane_id: str, version: str) -> Path:
+    for name in (lane_id, version):
+        if not name or name in {".", ".."} or any(c in name for c in "/\\:"):
+            raise ValueError("Lane and version must be single folder names")
     folder = NETFLOW_FOLDER if lane_id == "netflow" else lane_id
     return models_dir / folder / version
+
+
+@contextmanager
+def publish_model_directory(destination: Path) -> Iterator[Path]:
+    """Expose all artifact files together, without overwriting another fit."""
+    if destination.exists():
+        raise FileExistsError(f"Model version already exists: {destination}")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=destination.parent) as scratch:
+        staged = Path(scratch) / "artifact"
+        staged.mkdir()
+        yield staged
+        staged.rename(destination)
 
 
 class ModelManifest(BaseModel):
@@ -47,6 +66,7 @@ class ModelManifest(BaseModel):
     # zero: fill with 0.
     missing_values: Literal["native", "median", "zero"] = "native"
     benign_label: str = "BENIGN"
+    attack_threshold: float | None = Field(default=None, gt=0, le=1)
     objective: str | None = None
     # Version of the lane's features.py the model was trained with. The
     # predictor refuses to score when the lane produces different features.

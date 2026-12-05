@@ -7,7 +7,8 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from urllib.request import Request, urlopen
+
+import httpx
 
 ROOT = Path(__file__).resolve().parents[1] / "data/raw/netflow/real/cic-transfer-v1"
 SOURCES = {
@@ -64,27 +65,32 @@ def read_range(url: str, start: int, end: int) -> tuple[bytes, int]:
     for delay in (1, 2):
         try:
             return _request_range(url, start, end)
-        except OSError:
+        except (OSError, httpx.TransportError):
             time.sleep(delay)
     return _request_range(url, start, end)
 
 
 def _request_range(url: str, start: int, end: int) -> tuple[bytes, int]:
-    request = Request(
-        f"{url}?offset={start}&end={end}", headers={"Range": f"bytes={start}-{end}"}
-    )
-    with urlopen(request, timeout=60) as response:
+    with httpx.stream(
+        "GET",
+        url,
+        params={"offset": start, "end": end},
+        headers={"Range": f"bytes={start}-{end}", "Accept-Encoding": "identity"},
+        follow_redirects=True,
+        timeout=60,
+    ) as response:
+        response.raise_for_status()
         span = re.fullmatch(
             r"bytes (\d+)-(\d+)/(\d+)", response.headers.get("Content-Range", "")
         )
         if (
-            response.status != 206
+            response.status_code != 206
             or not span
             or int(span[1]) != start
             or int(span[2]) != end
         ):
             raise ValueError("Source returned an unexpected byte range")
-        payload = response.read(end - start + 1)
+        payload = response.read()
         if len(payload) != end - start + 1:
             raise IOError("Incomplete CSV block")
         return payload, int(span[3])
@@ -123,11 +129,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=ROOT)
     parser.add_argument(
-        "--training-block-bytes", type=int, default=262144,
+        "--training-block-bytes",
+        type=int,
+        default=262144,
         help="Bytes per sampled training block. Evaluation blocks remain 256 KiB.",
     )
     parser.add_argument(
-        "--roles", nargs="+", choices=SOURCES,
+        "--roles",
+        nargs="+",
+        choices=SOURCES,
         default=["train", "test", "train-2018", "final"],
     )
     args = parser.parse_args()
@@ -136,7 +146,11 @@ def main():
     root = args.output
     tasks = [
         (
-            root, role, dataset, revision, name,
+            root,
+            role,
+            dataset,
+            revision,
+            name,
             args.training_block_bytes if "train" in role else 262144,
         )
         for role, (dataset, revision, files) in SOURCES.items()

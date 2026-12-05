@@ -16,8 +16,9 @@ from app.db.repositories.model_versions import (
     get_active_model_per_lane,
 )
 from app.db.session import SessionLocal
+from app.lanes.netflow import iot23
 from app.lanes.netflow import relearning as learner
-from app.lanes.netflow.features import FEATURE_SET_VERSION
+from app.lanes.netflow.features import COMPATIBLE_FEATURE_SETS, FEATURE_SET_VERSION
 
 logger = logging.getLogger(__name__)
 BENCHMARK_2019 = PROJECT_DIR / "data/raw/netflow/real/learning-2019"
@@ -54,6 +55,8 @@ def ingest(path: Path, source: str) -> dict:
             [FINAL_DIGEST, learner.file_digest(root / "independent/unsw-nb15.csv")]
         )
         reserved.update(CTU_EVALUATION_DIGESTS.values())
+        reserved.update(entry["sha256"] for entry in iot23.sources())
+        reserved.update(entry["sha256"] for entry in cic_controls())
         if digest in reserved:
             raise ValueError(
                 "Replay and benchmark files cannot be imported as feedback"
@@ -65,8 +68,10 @@ def ingest(path: Path, source: str) -> dict:
         if active is None:
             raise ValueError("NetFlow has no active model")
         model = load_model(active.model_path)
-        check_feature_set(model, FEATURE_SET_VERSION)
+        check_feature_set(model, COMPATIBLE_FEATURE_SETS)
         predictions = learner.infer(model, frame.X)
+        attacks = frame.y.to_numpy() != model.manifest.benign_label
+        alerts = predictions != model.manifest.benign_label
         batch = NetflowReviewBatch(
             digest=digest,
             source=source,
@@ -74,6 +79,9 @@ def ingest(path: Path, source: str) -> dict:
             feature_version=FEATURE_SET_VERSION,
             total=len(predictions),
             correct=int((predictions == frame.y.to_numpy()).sum()),
+            actual_attacks=int(attacks.sum()),
+            detected_attacks=int((attacks & alerts).sum()),
+            false_alerts=int((~attacks & alerts).sum()),
         )
         repo.record_batch(session, batch, learner.memory_rows(frame, digest))
     return {"state": "pending", "digest": digest}
@@ -86,7 +94,9 @@ def check_pending() -> dict:
         active = get_active_model_per_lane(session).get("netflow")
         if active is None:
             return {"state": "no_active_model"}
-        pending = repo.pending_batches(session, active.model_id, FEATURE_SET_VERSION)
+        pending = repo.pending_batches(
+            session, active.model_id, COMPATIBLE_FEATURE_SETS
+        )
         n = sum(b.total for b in pending)
         if n < settings.NETFLOW_MIN_REVIEW_ROWS:
             return {"state": "waiting_for_reviews", "rows": n}
@@ -97,7 +107,36 @@ def check_pending() -> dict:
             "incumbent": active.version,
             "trigger": settings.NETFLOW_RETRAIN_ACCURACY,
         }
+        counted = [batch for batch in pending if batch.actual_attacks is not None]
+        attacks = sum(batch.actual_attacks for batch in counted)
+        benign = sum(batch.total - batch.actual_attacks for batch in counted)
+        recall = (
+            sum(batch.detected_attacks for batch in counted) / attacks
+            if attacks
+            else None
+        )
+        fpr = sum(batch.false_alerts for batch in counted) / benign if benign else None
+        reasons = []
         if accuracy < settings.NETFLOW_RETRAIN_ACCURACY:
+            reasons.append("family_accuracy")
+        if (
+            attacks >= settings.NETFLOW_MIN_REVIEW_ROWS
+            and recall < settings.NETFLOW_MIN_ATTACK_RECALL
+        ):
+            reasons.append("attack_recall")
+        if (
+            benign >= settings.NETFLOW_MIN_REVIEW_ROWS
+            and fpr > settings.NETFLOW_MAX_FALSE_POSITIVE_RATE
+        ):
+            reasons.append("false_positive_rate")
+        decision.update(
+            actual_attacks=attacks,
+            actual_benign=benign,
+            attack_recall=recall,
+            false_positive_rate=fpr,
+            trigger_reasons=reasons,
+        )
+        if reasons:
             decision.update(train_replacement(session, active))
         else:
             decision["state"] = "above_trigger"
@@ -110,23 +149,99 @@ def check_pending() -> dict:
         return decision
 
 
-def train_replacement(session, active):
+def cic_controls():
+    return json.loads(iot23.CAPTURE_UPDATES.read_text(encoding="utf-8"))["cic"]
+
+
+def cic_control_captures():
+    tests = {}
+    for entry in cic_controls():
+        path = BENCHMARK_2019 / "holdout" / entry["file"]
+        if learner.file_digest(path) != entry["sha256"]:
+            raise ValueError(f"Reserved capture checksum mismatch: {entry['name']}")
+        frame = learner.reviewed_frame(path, published_labels=entry["labels"])
+        tests[entry["name"]] = (frame.X, frame.y, False)
+    return tests
+
+
+def release_captures(include_iot=True):
     final = BENCHMARK_2019 / "holdout/LDAP.csv"
     if learner.file_digest(final) != FINAL_DIGEST:
         raise ValueError("Reserved CIC-DDoS2019 capture digest mismatch")
     root = settings.NETFLOW_REPLAY_ROOT
     tests = learner.benchmark_sets(root, final)
+    tests.update(cic_control_captures())
     if CTU_CAPTURE_DIR.exists():
         for name, digest in CTU_EVALUATION_DIGESTS.items():
             path = CTU_CAPTURE_DIR / name
             if learner.file_digest(path) != digest:
                 raise ValueError(f"CTU regression capture digest mismatch: {name}")
             capture = learner.reviewed_frame(path)
-            tests[f"CTU {name}"] = (capture.X, capture.y, False)
-    memory = repo.reviewed_patterns(
-        session, FEATURE_SET_VERSION, settings.NETFLOW_MAX_REPLAY_PATTERNS
+            tests[name] = (capture.X, capture.y, False)
+    tests.update(
+        iot23.prior_mirai_regression(
+            PROJECT_DIR / "outputs/evaluation/iot23v2-capture34"
+        )
     )
-    memory, review_test = learner.split_memory(memory)
+    if include_iot:
+        iot23.verify_separation()
+        tests.update(iot23.load_captures("final"))
+        tests.update(iot23.load_captures("regression"))
+    tests.update(iot23.load_captures("followup"))
+    return tests
+
+
+def release_failures(old, new):
+    return learner.passes_gate(
+        old,
+        new,
+        settings.NETFLOW_RELEASE_ACCURACY,
+        settings.NETFLOW_MIN_ATTACK_RECALL,
+        settings.NETFLOW_MAX_FALSE_POSITIVE_RATE,
+    )
+
+
+def review_partition(session):
+    memory = repo.reviewed_patterns(
+        session, COMPATIBLE_FEATURE_SETS, settings.NETFLOW_MAX_REPLAY_PATTERNS
+    )
+    return learner.split_memory(memory)
+
+
+def check_manual_release(session, candidate, incumbent_row):
+    """Check a replacement against the active version and held-out captures."""
+    verdict = candidate.metrics.get("release_evaluation")
+    if verdict is not None and verdict.get("passed") is not True:
+        raise ValueError(
+            f"NetFlow release rejected: recorded evaluation failed "
+            f"({verdict.get('failed_criteria', 'unknown')} criteria)."
+        )
+    if incumbent_row is None:
+        # Preserve initial registration on a new installation.
+        return
+    if set(candidate.class_labels) != set(incumbent_row.class_labels):
+        raise ValueError("NetFlow release rejected: changed native label set")
+    tests = release_captures()
+    _, reserved = review_partition(session)
+    if not reserved[0].empty:
+        tests["Reserved reviewed patterns"] = reserved
+    incumbent = load_model(incumbent_row.model_path)
+    new = learner.compare(candidate, tests)
+    failures = release_failures(learner.compare(incumbent, tests), new)
+    if failures:
+        raise ValueError("NetFlow release rejected: " + ", ".join(failures))
+    candidate.metrics["capture_evaluations"] = new
+
+
+def train_replacement(session, active):
+    root = settings.NETFLOW_REPLAY_ROOT
+    tests = release_captures()
+    training_options = {
+        "extra_train": iot23.load_captures("train"),
+        "development": iot23.load_captures("development"),
+        "max_fpr": settings.NETFLOW_MAX_FALSE_POSITIVE_RATE,
+    }
+    memory, review_test = review_partition(session)
     if not memory or review_test[0].empty:
         return {"state": "insufficient_distinct_patterns"}
     tests["Reserved reviewed patterns"] = review_test
@@ -136,7 +251,13 @@ def train_replacement(session, active):
     with tempfile.TemporaryDirectory(dir=settings.models_path) as scratch:
         try:
             artifact = learner.fit(
-                root, memory, tests, Path(scratch), version, incumbent
+                root,
+                memory,
+                tests,
+                Path(scratch),
+                version,
+                incumbent,
+                **training_options,
             )
         except learner.NoEligiblePatternsError as exc:
             return {"state": "insufficient_distinct_patterns", "reason": str(exc)}
@@ -144,7 +265,7 @@ def train_replacement(session, active):
         if set(model.class_labels) != set(active.class_labels):
             return {"state": "rejected", "failures": ["Changed native label set"]}
         new = learner.compare(model, tests)
-        failures = learner.passes_gate(old, new, settings.NETFLOW_RELEASE_ACCURACY)
+        failures = release_failures(old, new)
         result = {
             "candidate": version,
             "target": settings.NETFLOW_RELEASE_ACCURACY,

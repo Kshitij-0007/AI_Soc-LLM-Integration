@@ -170,10 +170,14 @@ class LabeledSet:
     def frame(self) -> FeatureFrame:
         return FeatureFrame(X=self.X, meta=pd.DataFrame(index=self.X.index), y=self.y)
 
-    def sample_training_rows(self, count: int, seed: int = SEED) -> LabeledSet:
+    def sample_training_rows(
+        self, count: int, seed: int = SEED, *, up_to: bool = False
+    ) -> LabeledSet:
         """Sample distinct labeled feature rows, sharing the budget across classes."""
         distinct = ~self.X.assign(_label=self.y).duplicated()
         labels = self.y.loc[distinct]
+        if up_to:
+            count = min(count, len(labels))
         if count < max(1, labels.nunique()) or count > len(labels):
             raise ValueError(
                 f"Training row count must cover {labels.nunique()} classes "
@@ -400,6 +404,7 @@ def main(
         eval_description=eval_description,
         data_source=sources,
         feature_set_version=FEATURE_SET_VERSION,
+        attack_threshold=0.5,
         reference_rows=reference,
         n_jobs=os.cpu_count(),
         cv_folds=cv_folds,

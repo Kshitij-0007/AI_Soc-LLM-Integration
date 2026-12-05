@@ -44,7 +44,11 @@ from app.core.model_manifest import model_version_dir  # noqa: E402
 from app.core.training import BENIGN, classification_metrics, train_and_save  # noqa: E402
 from app.core.validator import validate  # noqa: E402
 from app.lanes.netflow.adapters import to_canonical  # noqa: E402
-from app.lanes.netflow.features import FEATURE_SET_VERSION, build_features  # noqa: E402
+from app.lanes.netflow.features import (  # noqa: E402
+    COMPATIBLE_FEATURE_SETS,
+    FEATURE_SET_VERSION,
+    build_features,
+)
 from app.lanes.netflow.parser import read_raw  # noqa: E402
 from app.lanes.netflow.train import (  # noqa: E402
     LabeledSet,
@@ -128,7 +132,7 @@ def mode_score(args: argparse.Namespace) -> dict:
     model = predictor.load_model(
         model_version_dir(PROJECT_DIR / "models", "netflow", args.version)
     )
-    predictor.check_feature_set(model, FEATURE_SET_VERSION)
+    predictor.check_feature_set(model, COMPATIBLE_FEATURE_SETS)
     spec = load_spec()
     report: dict = {"model": f"netflow/{args.version}", "files": {}}
     for path in expand_paths(args.data):
@@ -162,7 +166,7 @@ def mode_binary(args: argparse.Namespace) -> dict:
     model = predictor.load_model(
         model_version_dir(PROJECT_DIR / "models", "netflow", args.version)
     )
-    predictor.check_feature_set(model, FEATURE_SET_VERSION)
+    predictor.check_feature_set(model, COMPATIBLE_FEATURE_SETS)
     spec = load_spec()
     report = {"model": model.manifest.version, "files": {}}
     for path in expand_paths(args.data):

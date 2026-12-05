@@ -1,0 +1,308 @@
+[
+  {
+    "role": "train",
+    "capture": "M8",
+    "url": "https://mcfp.felk.cvut.cz/publicDatasets/IoT-23-Dataset-v2/CTU-IoT-Malware-Capture-8-1/2018-07-31-15-15-09-192.168.100.113-zeek-conn-log.labeled",
+    "rows": 10403,
+    "file": "train/M8.csv",
+    "sha256": "f00634f9c1d223604c67f07fe2f4b23198a8374a8dafda732d8ed4bf7acf2e69"
+  },
+  {
+    "role": "train",
+    "capture": "M20",
+    "url": "https://mcfp.felk.cvut.cz/publicDatasets/IoT-23-Dataset-v2/CTU-IoT-Malware-Capture-20-1/2018-10-02-13-12-30-192.168.100.103-zeek-conn-log.labeled",
+    "rows": 3209,
+    "file": "train/M20.csv",
+    "sha256": "d4cac1a846175b79bd8a8f52a73657c1d9b9a045a66885e37e8513a976c193cc"
+  },
+  {
+    "role": "train",
+    "capture": "M48",
+    "url": "https://mcfp.felk.cvut.cz/publicDatasets/IoT-23-Dataset-v2/CTU-IoT-Malware-Capture-48-1/2019-02-28-19-15-13-192.168.1.200-zeek-conn-log.labeled",
+    "rows": 16000,
+    "file": "train/M48.csv",
+    "sha256": "211281640d04629be9a927a62e735d63dfd1b0723670a7676e62bc6b699f3362"
+  },
+  {
+    "role": "train",
+    "capture": "H7",
+    "url": "https://mcfp.felk.cvut.cz/publicDatasets/IoT-23-Dataset-v2/CTU-Honeypot-Capture-7-1/2019-07-03-15-15-47-192.168.1.158-zeek-conn-log.labeled",
+    "rows": 16000,
+    "file": "train/H7.csv",
+    "sha256": "adc59ed6ae2edd93497a114e24c52bd26e317bdc32fd64cea6df3c6aebe6dbf4"
+  },
+  {
+    "role": "development",
+    "capture": "M7",
+    "url": "https://mcfp.felk.cvut.cz/publicDatasets/IoT-23-Dataset-v2/CTU-IoT-Malware-Capture-7-1/2018-07-20-17-31-20-192.168.100.108-zeek-conn-log.labeled",
+    "rows": 16000,
+    "file": "development/M7.csv",
+    "sha256": "b0cfcf62c6ddcc9632b5eda6344b0b904f7bfcb8801650269586a3fbcca36811"
+  },
+  {
+    "role": "development",
+    "capture": "H5",
+    "url": "https://mcfp.felk.cvut.cz/publicDatasets/IoT-23-Dataset-v2/CTU-Honeypot-Capture-5-1/2018-09-21-11-40-22-192.168.2.3-zeek-conn-log.labeled",
+    "rows": 1374,
+    "file": "development/H5.csv",
+    "sha256": "ef462c59a3c8b5a1d4d5fad94bbf6e8db420ceea1359a649762bd00080f71e42"
+  },
+  {
+    "role": "regression",
+    "capture": "M43",
+    "url": "https://mcfp.felk.cvut.cz/publicDatasets/IoT-23-Dataset-v2/CTU-IoT-Malware-Capture-43-1/2019-01-10-19-22-51-192.168.1.198-zeek-conn-log.labeled",
+    "rows": 16000,
+    "file": "final/M43.csv",
+    "sha256": "df309806fc173a8ff3a08e0175d3b7b4ada3c363e124a64edf6aadbc64b964de"
+  },
+  {
+    "role": "regression",
+    "capture": "H4",
+    "url": "https://mcfp.felk.cvut.cz/publicDatasets/IoT-23-Dataset-v2/CTU-Honeypot-Capture-4-1/2018-10-25-14-06-32-192.168.1.132-zeek-conn.log.labeled",
+    "rows": 452,
+    "file": "final/H4.csv",
+    "sha256": "c643bf9adab51f60835b0ea5ccb0e80b3ceca38e627ee5693a5dc332c6e8fbba"
+  },
+  {
+    "role": "train",
+    "capture": "M35",
+    "url": "https://mcfp.felk.cvut.cz/publicDatasets/IoT-23-Dataset-v2/CTU-IoT-Malware-Capture-35-1/2018-12-21-15-33-59-192.168.1.196-zeek-conn-log.labeled",
+    "rows": 100000,
+    "file": "train/M35.csv",
+    "sha256": "e962656f68825941e656b99226ca4b5741bb3268b925f7a35c41f46c353c7abf"
+  },
+  {
+    "role": "train",
+    "capture": "M36",
+    "url": "https://mcfp.felk.cvut.cz/publicDatasets/IoT-23-Dataset-v2/CTU-IoT-Malware-Capture-36-1/2018-12-21-13-36-41-192.168.1.198-zeek-conn-log.labeled",
+    "rows": 100000,
+    "file": "train/M36.csv",
+    "sha256": "485db3f391ba5ce21d63e3731b65400d43c141f49ff510ba12e4531acd46025c"
+  },
+  {
+    "role": "train",
+    "capture": "M44",
+    "url": "https://mcfp.felk.cvut.cz/publicDatasets/IoT-23-Dataset-v2/CTU-IoT-Malware-Capture-44-1/2019-01-10-21-06-26-192.168.1.199-zeek-conn-log.labeled",
+    "rows": 237,
+    "file": "train/M44.csv",
+    "sha256": "216a071f9159096f543fee5615bb8f54c9e465a4a7992925b4c99bb70688c8d3"
+  },
+  {
+    "role": "train",
+    "capture": "M1",
+    "url": "https://mcfp.felk.cvut.cz/publicDatasets/IoT-23-Dataset-v2/CTU-IoT-Malware-Capture-1-1/2018-05-09-17-30-31-192.168.100.103-zeek-conn-log.labeled",
+    "ranges": [
+      [
+        8656225,
+        9180512
+      ],
+      [
+        33182198,
+        33706485
+      ],
+      [
+        57708171,
+        58232458
+      ],
+      [
+        82234143,
+        82758430
+      ],
+      [
+        106760116,
+        107284403
+      ],
+      [
+        131286089,
+        131810376
+      ]
+    ],
+    "rows": 21994,
+    "file": "train/M1.csv",
+    "sha256": "b55e547de16d29f4113339593078aaeedd8be5150b0e37649f3d2e0635690593"
+  },
+  {
+    "role": "train",
+    "capture": "M9",
+    "url": "https://mcfp.felk.cvut.cz/publicDatasets/IoT-23-Dataset-v2/CTU-IoT-Malware-Capture-9-1/2018-07-25-10-53-16-192.168.100.111-zeek-conn-log.labeled",
+    "ranges": [
+      [
+        59607586,
+        60131873
+      ],
+      [
+        228495746,
+        229020033
+      ],
+      [
+        397383906,
+        397908193
+      ],
+      [
+        566272067,
+        566796354
+      ],
+      [
+        735160227,
+        735684514
+      ],
+      [
+        904048387,
+        904572674
+      ]
+    ],
+    "rows": 20189,
+    "file": "train/M9.csv",
+    "sha256": "6364f6d7554d6d650fe52e07292455099e790d7476efcf95aa9a79890f663575"
+  },
+  {
+    "role": "train",
+    "capture": "M39",
+    "url": "https://mcfp.felk.cvut.cz/publicDatasets/IoT-23-Dataset-v2/CTU-IoT-Malware-Capture-39-1/2019-01-09-21-25-11-192.168.1.194-zeek-conn-log.labeled",
+    "ranges": [
+      [
+        653121686,
+        653645973
+      ],
+      [
+        2503633130,
+        2504157417
+      ],
+      [
+        4354144575,
+        4354668862
+      ],
+      [
+        6204656020,
+        6205180307
+      ],
+      [
+        8055167464,
+        8055691751
+      ],
+      [
+        9905678909,
+        9906203196
+      ]
+    ],
+    "rows": 21252,
+    "file": "train/M39.csv",
+    "sha256": "3922c37388f01899d4e682163c916855801537c45ea1e4661e5be3c310028abd"
+  },
+  {
+    "role": "train",
+    "capture": "M60",
+    "url": "https://mcfp.felk.cvut.cz/publicDatasets/IoT-23-Dataset-v2/CTU-IoT-Malware-Capture-60-1/2019-09-20-02-40-32-192.168.1.195-zeek-conn-log.labeled",
+    "ranges": [
+      [
+        28053588,
+        28577875
+      ],
+      [
+        107538756,
+        108063043
+      ],
+      [
+        187023924,
+        187548211
+      ],
+      [
+        266509092,
+        267033379
+      ],
+      [
+        345994260,
+        346518547
+      ],
+      [
+        425479428,
+        426003715
+      ]
+    ],
+    "rows": 24090,
+    "file": "train/M60.csv",
+    "sha256": "85ebebabea6f6ef6f22b5d17a55af9b87dc4eff472ed1e164806fbd44136c375"
+  },
+  {
+    "role": "development",
+    "capture": "M49",
+    "url": "https://mcfp.felk.cvut.cz/publicDatasets/IoT-23-Dataset-v2/CTU-IoT-Malware-Capture-49-1/2019-02-28-20-50-15-192.168.1.193-zeek-conn-log.labeled",
+    "ranges": [
+      [
+        51217838,
+        51742125
+      ],
+      [
+        196335046,
+        196859333
+      ],
+      [
+        341452254,
+        341976541
+      ],
+      [
+        486569461,
+        487093748
+      ],
+      [
+        631686669,
+        632210956
+      ],
+      [
+        776803877,
+        777328164
+      ]
+    ],
+    "rows": 19934,
+    "file": "development/M49.csv",
+    "sha256": "ebbb48cd071897abf19116820c207fef40a920e48da16c69af7899e1f4aae6d5"
+  },
+  {
+    "role": "final",
+    "capture": "M52",
+    "url": "https://mcfp.felk.cvut.cz/publicDatasets/IoT-23-Dataset-v2/CTU-IoT-Malware-Capture-52-1/2019-03-08-13-24-30-192.168.1.197-zeek-conn-log.labeled",
+    "ranges": [
+      [
+        184219183,
+        184743470
+      ],
+      [
+        706173536,
+        706697823
+      ],
+      [
+        1228127888,
+        1228652175
+      ],
+      [
+        1750082241,
+        1750606528
+      ],
+      [
+        2272036594,
+        2272560881
+      ],
+      [
+        2793990947,
+        2794515234
+      ]
+    ],
+    "rows": 20261,
+    "file": "final/M52.csv",
+    "sha256": "06bb8a5f6d604b90593a55ea3ab4cca6c9a2db7baeed90bcfdd73a22053a98f4"
+  },
+  {
+    "role": "final",
+    "capture": "H7b",
+    "url": "https://mcfp.felk.cvut.cz/publicDatasets/IoT-23-Dataset-v2/CTU-Honeypot-Capture-7-6/2019-07-07-16-41-19-192.168.1.158-zeek-conn-log.labeled",
+    "ranges": [
+      [
+        0,
+        6900
+      ]
+    ],
+    "rows": 52,
+    "file": "final/H7b.csv",
+    "sha256": "6ca4cdb411f28dda370b68085256182bb858e42a9934fdc8e5e9e50d4bd84ffe"
+  }
+]

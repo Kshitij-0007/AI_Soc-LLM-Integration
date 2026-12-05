@@ -20,7 +20,7 @@ from app.db.repositories import learning as repository
 from app.db.repositories.model_versions import get_active_model_per_lane
 from app.db.session import SessionLocal
 from app.lanes.netflow import relearning as learner
-from app.lanes.netflow.features import FEATURE_SET_VERSION
+from app.lanes.netflow.features import COMPATIBLE_FEATURE_SETS
 from app.learning.netflow import BENCHMARK_2019, FINAL_DIGEST
 
 
@@ -50,7 +50,14 @@ def train_trials(replay, active, development, device):
         ]
         booster.set_param({"device": "cpu"})
         for rounds in (75, 150, 200):
-            candidate = replace(active, booster=booster[:rounds])
+            candidate = replace(
+                active,
+                booster=booster[:rounds],
+                feature_list=list(replay.X),
+                manifest=active.manifest.model_copy(
+                    update={"attack_threshold": 0.5, "missing_values": "native"}
+                ),
+            )
             scores = learner.compare(candidate, {"development": development})[
                 "development"
             ]
@@ -97,7 +104,7 @@ def run(args):
         row = get_active_model_per_lane(session)["netflow"]
         active = load_model(row.model_path)
         memory = repository.reviewed_patterns(
-            session, FEATURE_SET_VERSION, settings.NETFLOW_MAX_REPLAY_PATTERNS
+            session, COMPATIBLE_FEATURE_SETS, settings.NETFLOW_MAX_REPLAY_PATTERNS
         )
         knowledge_status = repository.status(session)
     training_memory, tests["Reserved reviewed patterns"] = learner.split_memory(memory)

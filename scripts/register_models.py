@@ -34,7 +34,9 @@ from app.core.taxonomy import load_taxonomy_yaml  # noqa: E402
 
 def check_model(lane_id: str, version: str) -> tuple[predictor.LoadedModel, list[str]]:
     """Return the loaded model and a list of problems (empty = OK)."""
-    model_dir = model_version_dir(PROJECT_DIR / "models", lane_id, version)
+    from app.config import settings
+
+    model_dir = model_version_dir(settings.models_path, lane_id, version)
     if not model_dir.is_dir():
         raise FileNotFoundError(f"Model folder not found: {model_dir}")
     model = predictor.load_model(model_dir)
@@ -43,6 +45,10 @@ def check_model(lane_id: str, version: str) -> tuple[predictor.LoadedModel, list
     if model.manifest.lane_id != lane_id:
         problems.append(
             f"manifest lane_id is '{model.manifest.lane_id}', expected '{lane_id}'"
+        )
+    if model.manifest.version != version:
+        problems.append(
+            f"manifest version '{model.manifest.version}' differs from '{version}'"
         )
 
     taxonomy = load_taxonomy_yaml(lane_id).get("classes", {})
@@ -64,11 +70,12 @@ def check_model(lane_id: str, version: str) -> tuple[predictor.LoadedModel, list
             problems.append(f"lane features.py does not produce: {absent}")
     lane_set = getattr(features, "FEATURE_SET_VERSION", None)
     if model.manifest.feature_set_version and lane_set:
-        if model.manifest.feature_set_version != lane_set:
-            problems.append(
-                f"model feature set {model.manifest.feature_set_version} != "
-                f"lane feature set {lane_set}"
+        try:
+            predictor.check_feature_set(
+                model, getattr(features, "COMPATIBLE_FEATURE_SETS", lane_set)
             )
+        except ValueError as exc:
+            problems.append(str(exc))
     elif lane_set and not model.manifest.feature_set_version:
         problems.append(
             "model has no feature_set_version (legacy or external model); "
@@ -87,6 +94,21 @@ def check_model(lane_id: str, version: str) -> tuple[predictor.LoadedModel, list
     return model, problems
 
 
+def verify_netflow_release(version: str) -> None:
+    """Evaluate a replacement without changing the registry."""
+    from app.db.repositories.model_versions import get_active_model_per_lane
+    from app.db.session import SessionLocal
+    from app.learning.netflow import check_manual_release
+
+    model, problems = check_model("netflow", version)
+    if problems:
+        raise ValueError("Incompatible NetFlow artifact: " + ", ".join(problems))
+    with SessionLocal() as session:
+        active = get_active_model_per_lane(session).get("netflow")
+        check_manual_release(session, model, active)
+    print(f"NetFlow release check passed for {version}.")
+
+
 def register(lane_id: str, version: str, activate: bool, force: bool) -> None:
     from app.db.repositories.model_versions import (
         activate_model,
@@ -98,12 +120,31 @@ def register(lane_id: str, version: str, activate: bool, force: bool) -> None:
     model, problems = check_model(lane_id, version)
     for problem in problems:
         print(f"  ! {problem}")
+    if problems and activate and lane_id == "netflow":
+        raise SystemExit("NetFlow activation requires a compatible artifact.")
     if problems and not force:
         raise SystemExit("Refusing to register; fix the problems or pass --force.")
 
     relative_path = str(model.model_dir.relative_to(PROJECT_DIR).as_posix())
     session = SessionLocal()
     try:
+        if lane_id == "netflow":
+            from app.db.repositories.learning import acquire_learning_lock
+            from app.db.repositories.model_versions import get_active_model_per_lane
+            from app.learning.netflow import check_manual_release
+
+            if not acquire_learning_lock(session):
+                raise ValueError(
+                    "A NetFlow release or review is in progress. Retry registration."
+                )
+            incumbent = get_active_model_per_lane(session).get(lane_id)
+            if incumbent and incumbent.version == version:
+                if predictor.resolve_model_dir(incumbent.model_path) != model.model_dir:
+                    raise ValueError("Cannot redirect an active NetFlow version")
+                print(f"{lane_id}/{version} is already active.")
+                return
+            if activate:
+                check_manual_release(session, model, incumbent)
         row = get_model_by_version(session, lane_id, version)
         if row is None:
             row = create_model_version(
@@ -142,9 +183,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("lane_id")
     parser.add_argument("version")
-    parser.add_argument("--activate", action="store_true")
-    parser.add_argument(
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--activate", action="store_true")
+    modes.add_argument(
         "--check-only", action="store_true", help="Run checks without the DB."
+    )
+    modes.add_argument(
+        "--check-release",
+        action="store_true",
+        help="Read-only NetFlow release check against the active model.",
     )
     parser.add_argument(
         "--force", action="store_true", help="Register despite check problems."
@@ -164,7 +211,15 @@ def main() -> None:
         print("OK" if not problems else "PROBLEMS FOUND")
         raise SystemExit(1 if problems else 0)
 
-    register(args.lane_id, args.version, args.activate, args.force)
+    try:
+        if args.check_release:
+            if args.lane_id != "netflow":
+                parser.error("--check-release is available for netflow")
+            verify_netflow_release(args.version)
+            return
+        register(args.lane_id, args.version, args.activate, args.force)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
 
 
 if __name__ == "__main__":

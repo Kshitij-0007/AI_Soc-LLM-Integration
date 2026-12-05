@@ -11,7 +11,11 @@ import xgboost as xgb
 
 from app.core import predictor
 from app.core.contracts import FeatureFrame
-from app.core.model_manifest import load_manifest, model_version_dir
+from app.core.model_manifest import (
+    load_manifest,
+    model_version_dir,
+    publish_model_directory,
+)
 from app.core.training import train_and_save
 
 
@@ -67,6 +71,19 @@ def test_training_writes_manifest_and_stats(trained, tmp_path):
     assert metrics["macro_f1"] > 0.8
 
 
+def test_failed_or_repeated_fit_preserves_published_artifact(tmp_path):
+    destination = model_version_dir(tmp_path, "netflow", "frozen")
+    with pytest.raises(RuntimeError), publish_model_directory(destination) as stage:
+        (stage / "model.json").write_text("incomplete")
+        raise RuntimeError("interrupted")
+    assert not destination.exists()
+    with publish_model_directory(destination) as stage:
+        (stage / "model.json").write_text("completed")
+    with pytest.raises(FileExistsError):
+        train_and_save(_toy_frame(), "netflow", "frozen", models_dir=tmp_path)
+    assert (destination / "model.json").read_text() == "completed"
+
+
 def test_replacing_a_lane_model_releases_cached_booster(trained):
     folder = Path(trained["artifact_dir"])
     old = weakref.ref(predictor.load_model(folder))
@@ -81,7 +98,10 @@ def test_predict_outputs_contract(trained):
     X = _toy_frame(seed=2).X
     out = predictor.predict(model, X, shap_top_k=2, shap_max_rows=5)
     assert list(out.columns) == [
-        "predicted_class", "confidence", "class_probabilities", "shap_top_features",
+        "predicted_class",
+        "confidence",
+        "class_probabilities",
+        "shap_top_features",
     ]
     assert len(out) == len(X)
     totals = out["class_probabilities"].map(lambda d: sum(d.values()))
@@ -145,8 +165,14 @@ def test_binary_external_model(tmp_path):
     booster.save_model(str(model_dir / "model.json"))
     (model_dir / "class_labels.json").write_text(json.dumps(["BENIGN", "Malicious"]))
     (model_dir / "manifest.json").write_text(
-        json.dumps({"lane_id": "lane", "version": "1.0.0", "train_stats_file": None,
-                    "metrics_file": None})
+        json.dumps(
+            {
+                "lane_id": "lane",
+                "version": "1.0.0",
+                "train_stats_file": None,
+                "metrics_file": None,
+            }
+        )
     )
     model = predictor.load_model(model_dir)
     assert model.feature_list == ["x"]  # read from the booster

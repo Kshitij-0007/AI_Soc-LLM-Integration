@@ -66,7 +66,9 @@ def pending_batches(session, model_id, version):
         .where(
             NetflowReviewBatch.decision.is_(None),
             NetflowReviewBatch.model_id == model_id,
-            NetflowReviewBatch.feature_version == version,
+            NetflowReviewBatch.feature_version.in_(
+                (version,) if isinstance(version, str) else version
+            ),
         )
         .order_by(NetflowReviewBatch.reviewed_at, NetflowReviewBatch.digest)
     )
@@ -84,7 +86,11 @@ def reviewed_patterns(session, version, limit):
             NetflowReviewBatch,
             NetflowPatternMemory.last_batch == NetflowReviewBatch.digest,
         )
-        .where(NetflowPatternMemory.feature_version == version)
+        .where(
+            NetflowPatternMemory.feature_version.in_(
+                (version,) if isinstance(version, str) else version
+            )
+        )
         .order_by(
             NetflowReviewBatch.reviewed_at.desc(), NetflowPatternMemory.fingerprint
         )

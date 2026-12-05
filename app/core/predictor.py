@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 import xgboost as xgb
 
+from app.core.decision import decision_indices
 from app.core.explain import top_contributions
 from app.core.model_manifest import NETFLOW_FOLDER, ModelManifest, load_manifest
 
@@ -131,9 +132,14 @@ def clear_cache() -> None:
         _cache.clear()
 
 
-def check_feature_set(model: LoadedModel, lane_feature_set: str | None) -> None:
+def check_feature_set(
+    model: LoadedModel, lane_feature_set: str | tuple[str, ...] | None
+) -> None:
     expected = model.manifest.feature_set_version
-    if expected and lane_feature_set and expected != lane_feature_set:
+    versions = (
+        (lane_feature_set,) if isinstance(lane_feature_set, str) else lane_feature_set
+    )
+    if expected and versions and expected not in versions:
         raise ValueError(
             f"Model {model.manifest.lane_id}/{model.manifest.version} was trained "
             f"with feature set {expected}, but the lane now builds feature set "
@@ -203,8 +209,13 @@ def predict(
         np.vstack(parts) if parts else np.empty((0, len(model.class_labels)))
     )
     labels = np.array(model.class_labels, dtype=object)
-    class_index = probabilities.argmax(axis=1)
-    confidence = probabilities.max(axis=1)
+    class_index = decision_indices(
+        probabilities,
+        model.class_labels,
+        model.manifest.benign_label,
+        model.manifest.attack_threshold,
+    )
+    confidence = probabilities[np.arange(len(probabilities)), class_index]
 
     result = pd.DataFrame(
         {

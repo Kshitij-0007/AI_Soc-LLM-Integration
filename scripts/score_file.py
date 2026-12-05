@@ -113,6 +113,8 @@ def main() -> int:
     out = ff.meta[["entity_value", "target_value", "window_start"]].join(
         predictions[["predicted_class", "confidence", "unified_class", "tactic"]]
     )
+    if args.lane_id == "netflow":
+        out["attack_score"] = 1.0 - predictions["class_probabilities"].str["BENIGN"]
     if labels is not None:
         out["actual_class"] = labels.reset_index(drop=True)
     out.to_csv(output, index=False)

@@ -57,7 +57,7 @@ def score_frame(
     model_path: str | Path,
     shap_top_k: int = 5,
     shap_max_rows: int = 2000,
-    lane_feature_set: str | None = None,
+    lane_feature_set: str | tuple[str, ...] | None = None,
 ) -> tuple[pd.DataFrame, dict]:
     """Predictions with taxonomy columns plus the compatibility report.
 
@@ -83,14 +83,16 @@ def score_frame(
     return predictions, report
 
 
-def _lane_feature_set(lane_id: str) -> str | None:
+def _lane_feature_set(lane_id: str) -> str | tuple[str, ...] | None:
     import importlib
 
     try:
         module = importlib.import_module(f"app.lanes.{lane_id}.features")
     except ImportError:
         return None
-    return getattr(module, "FEATURE_SET_VERSION", None)
+    return getattr(
+        module, "COMPATIBLE_FEATURE_SETS", getattr(module, "FEATURE_SET_VERSION", None)
+    )
 
 
 def _valid_ip(value: object) -> str | None:
@@ -253,7 +255,8 @@ def run_job(
         logger.exception("Job %s failed", job_id)
         db_session.rollback()
         message = (
-            str(error) if isinstance(error, ValueError)
+            str(error)
+            if isinstance(error, ValueError)
             else "Scoring failed. See server logs for the job ID."
         )
         update_job_status(db_session, job_id, "failed", error=message)

@@ -1,20 +1,23 @@
-# AI-SOC local NetFlow setup
+# AI-SOC NetFlow service
 
 The local API accepts NetFlow CSV and JSONL uploads and writes jobs, events and predictions to PostgreSQL. Run these commands from the project root with Python 3.11 or later.
 
 1. Install the dependencies with `python -m pip install -r requirements.txt`.
 2. On a new checkout, copy `.env.example` to `.env` and enter the connection URL for your PostgreSQL database. Set `ENABLED_LANES=["netflow"]` for NetFlow only.
 3. Run `python scripts/init_db.py` to create the tables and apply pending migrations in the configured database.
-4. Use the single trained NetFlow model. On a fresh checkout, first follow the [NetFlow training instructions](app/lanes/netflow/README.md#reproduce-the-fit) to create the git-ignored artifacts. Register the model and start the API.
+4. On a fresh database, train the baseline using the [NetFlow public 100k recipe](app/lanes/netflow/README.md#files-and-reproduction). Register that baseline once. On an installation with an active model, start the API directly. Initial registration establishes a comparator. Field accuracy requires independent measurement.
 
 ```powershell
-python scripts/register_models.py netflow public-10k-v1 --activate
+python scripts/register_models.py netflow public-100k-v1 --activate
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 With the server running, execute `python scripts/smoke_test.py` in another terminal. It uploads 300 bundled flows, polls the run, checks the result count and prints the run ID. Each invocation creates one run and retains the upload and its predictions.
 
 Open `http://127.0.0.1:8000/docs` for the upload form. The multipart fields are `files[]` and `lanes[]`, with one lane per file in matching order. `GET /api/health` checks database connectivity and `GET /api/models` lists the active model. LLM and PDF reporting are outside this local setup.
+
+The [NetFlow release assessment](docs/netflow-release-2026-12-06.pdf) records
+the latest independent first-pass measurements, release decision and database relationships.
 
 ## Learning from reviewed NetFlow traffic
 
@@ -29,7 +32,7 @@ Apply migrations with `python scripts/init_db.py`. For a new installation,
 download the public replay inputs using the 100k recipe in the
 [lane guide](app/lanes/netflow/README.md), then run
 `python scripts/fetch_learning_checks.py` for the pinned independent files.
-The current workspace already has these inputs. Start the API to run the
+Install and verify the IoT-23 pack with `python scripts/fetch_iot23_netflow.py` before enabling retraining. Start the API to run the
 watcher. For immediate ingestion or a status check, use:
 
 ```powershell
@@ -46,36 +49,88 @@ python scripts/review_netflow.py --status
    The latest unambiguous reviewed label wins. Conflicting labels for one
    vector within a file are skipped for training. The table stores features
    under the version of the feature extractor that generated them.
-3. When at least `NETFLOW_MIN_REVIEW_ROWS` (default 100) newly reviewed flows
-   for the active model accumulate, compare their family accuracy with
-   `NETFLOW_RETRAIN_ACCURACY` (default 0.90; set to 0.85 for an 85% trigger).
-   A drop below the threshold fits a new XGBoost ensemble using a reproducible
-   sample of baseline captures and up to 50,000 recent reviewed patterns.
-   Verified training patterns the active model misclassifies receive twice the
-   replay weight of correctly classified patterns in the same class.
-   A stable fingerprint split reserves about one fifth of those patterns
-   for validation. Training excludes feature matches against evaluation data,
-   including matches introduced by missing-feature augmentation.
-4. Evaluate both versions on the same captures. Automatic promotion requires
-   at least `NETFLOW_RELEASE_ACCURACY` (default 0.92) on each set and no decrease
-   in accuracy, supported-class macro-F1 or attack recall, or increase in benign
-   false positives. The UNSW check measures binary attack detection. Other
-   checks measure native family classification on mapped labels. Store the scores
-   and failed criteria in PostgreSQL. Rejected candidate files are temporary.
-   Passing candidates switch through a registry transaction after an incumbent
-   check. In-flight scoring may complete using the previously selected model.
+3. The service measures family accuracy on all newly reviewed flows for the
+   active version. Once there are 100 reviews, accuracy below 90% triggers a
+   replacement fit. It also triggers when attack recall falls below 90% on at
+   least 100 reviewed attacks, or the false-positive rate exceeds 1% on at least
+   100 reviewed benign flows. Older batches contribute to family accuracy only.
+   The thresholds and sample sizes can be configured in `.env`.
+4. The fit combines baseline captures, labeled publisher captures and up to
+   50,000 recent reviewed patterns. The baseline sampler shares its row budget
+   across families. Each publisher capture contributes distinct feature vectors
+   per family, with up to 16,000 per family per capture. A repeated publisher
+   vector receives weight proportional to the square root of its frequency.
+   A stable fingerprint split reserves about a fifth of reviewed patterns for validation. Verified errors from reviews and
+   newly sampled publisher rows receive double weight. Augmented copies inherit
+   their source row's weight. Training excludes feature matches with the
+   reserved review and regression sets supplied to the fit.
+5. The two versions score the same release captures. Promotion requires at
+   least 92% accuracy per capture, 90% attack recall overall and for each
+   supported attack family present, and at most 1% false positives. It also
+   checks for deterioration relative to the active model. Binary capture
+   accuracy measures attack versus benign. Family-labeled capture accuracy
+   requires the correct family. PostgreSQL records the automatic decision and
+   scores. A transaction switches the single active version only after a pass.
+   Automatic candidates that fail are discarded.
 
-   When the CTU-13 capture pack is installed in
-   `data/raw/netflow/real/ctu-dec03/`, its three pinned evaluation CSVs also
-   participate in future promotion decisions. The review importer blocks their
-   file digests. Individual experimental runs and capture manifests record which
-   captures were sealed for each round.
+The watcher runs during the API lifespan and resumes pending reviews on
+startup. The PostgreSQL advisory lock serializes reviews and releases. Each
+batch is measured against the model that originally scored it. Newly trained
+versions change future predictions. The service keeps earlier predictions
+linked to the original version.
 
-The watcher runs during the API lifespan and resumes pending reviews when it
-starts. PostgreSQL serializes training across workers. The CLI can process
-pending batches without the API. Repeated benchmark use makes those captures
-regression tests; reserve fresh, representative labeled sensor traffic to assess
-real deployment accuracy.
+## Train, evaluate and release NetFlow
+
+Version 3 adds the number of sources contacting a destination and the time
+since the previous flow between the same endpoints within a closed minute.
+Version 4 also measures how many distinct peers received unanswered flows on
+the same port, their share among observed peers, and the inbound flow count
+for that port at the destination. Older artifacts select their original columns.
+The model estimates the attack probability by summing the attack-family
+probabilities. A threshold selected on development captures determines whether
+to alert. Calibration evaluates observed probability boundaries. Small benign
+cohorts contribute to the pooled false-positive budget. A capture also has its
+own calibration budget when it has enough benign rows to measure that rate.
+Every release capture is still checked separately. The highest-probability attack family supplies the label for an alert.
+Version 2 artifacts retain their original decision rule.
+
+Use a new version name for each fit. The command below uses a CUDA-capable
+XGBoost installation. Use `--device cpu` for CPU training.
+
+```powershell
+python scripts/fetch_iot23_netflow.py
+python scripts/train_netflow_first_pass.py --version netflow-next --device cuda --promote-if-qualified
+```
+
+The command trains one XGBoost model, compares it with the current active
+version and returns a failure status if it cannot release it. A failed
+production release keeps its evaluation and discards its staged booster. Omitting
+`--promote-if-qualified` saves the candidate and evaluation for inspection.
+Manual activation and automatic replacements both check the active version
+under the same database lock. To inspect a replacement without writing to the
+registry, run `python scripts/register_models.py netflow netflow-next --check-release`.
+
+The trainer verifies source checksums and rejects a repeated timestamped flow
+identity across IoT-23 captures. Training and development require explicit row
+labels. It excludes H7, an unlabeled sample whose 16,000 flows match M7. The
+publisher designates H7b as benign at the capture level. Installed historical
+CTU-13 and M34 regression captures join the pinned replay, independent UNSW and
+IoT-23 evaluation. M3, M17 and the independent CIC UDP and Monday follow-ups
+are reserved for subsequent releases. Fetch the CIC inputs with
+`python scripts/fetch_learning_checks.py`.
+A missing required pack stops release evaluation.
+
+- `models/netflow_model/<version>/metrics.json` holds the model metrics.
+- `outputs/evaluation/<version>/results.json` records per-capture confusion
+  counts, family predictions, input provenance, model checksums and failed criteria.
+- `GET /api/models` returns the serving version and its registered metrics.
+- `python scripts/review_netflow.py --status` reads the latest automatic review
+  decision from PostgreSQL.
+
+Repeated evaluations on the same captures measure regressions. Estimate
+first-pass accuracy on a new capture after freezing the model and threshold.
+Publisher data and capture descriptions are available in the
+[CTU IoT-23 archive](https://mcfp.felk.cvut.cz/publicDatasets/IoT-23-Dataset-v2/).
 
 ## Uploaded datasets
 

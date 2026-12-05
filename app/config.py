@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     STORE_RAW: bool = Field(default=False)
     NETFLOW_RETRAIN_ACCURACY: float = Field(default=0.90, gt=0, le=1)
     NETFLOW_RELEASE_ACCURACY: float = Field(default=0.92, gt=0, le=1)
+    NETFLOW_MIN_ATTACK_RECALL: float = Field(default=0.90, gt=0, le=1)
+    NETFLOW_MAX_FALSE_POSITIVE_RATE: float = Field(default=0.01, ge=0, le=1)
     NETFLOW_MIN_REVIEW_ROWS: int = Field(default=100, ge=1)
     NETFLOW_MAX_REPLAY_PATTERNS: int = Field(default=50000, ge=100)
     NETFLOW_REVIEW_INBOX: Path = PROJECT_DIR / "data" / "reviewed" / "netflow"

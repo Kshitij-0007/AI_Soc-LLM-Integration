@@ -1,0 +1,64 @@
+{
+  "iot23": [
+    {
+      "capture": "M3",
+      "role": "followup",
+      "url": "https://mcfp.felk.cvut.cz/publicDatasets/IoT-23-Dataset-v2/CTU-IoT-Malware-Capture-3-1/2018-05-19-20-57-19-192.168.2.5-zeek-conn-log.labeled",
+      "rows": 10000,
+      "file": "followup/M3.csv",
+      "sha256": "68e0b61d6f6afa03fd7bc55859dcc0d5bf252bfc67debf9702f15cdfa143fa81"
+    },
+    {
+      "role": "train",
+      "capture": "M33",
+      "url": "https://mcfp.felk.cvut.cz/publicDatasets/IoT-23-Dataset-v2/CTU-IoT-Malware-Capture-33-1/2018-12-20-21-10-00-192.168.1.197-zeek-conn-log.labeled",
+      "rows": 32000,
+      "file": "train/M33.csv",
+      "sha256": "fba1e7ac5434c320e8b4970cbc7797633d3ece8f629f2dea1add95aa4c24b2f9"
+    },
+    {
+      "role": "train",
+      "capture": "M42",
+      "url": "https://mcfp.felk.cvut.cz/publicDatasets/IoT-23-Dataset-v2/CTU-IoT-Malware-Capture-42-1/2019-01-10-14-34-38-192.168.1.197-zeek-conn-log.labeled",
+      "rows": 4426,
+      "file": "train/M42.csv",
+      "sha256": "354cffc0400a700ea269c5b2291acc908173964b5476528c938b5075e27df4c2"
+    },
+    {
+      "role": "followup",
+      "capture": "M17",
+      "url": "https://mcfp.felk.cvut.cz/publicDatasets/IoT-23-Dataset-v2/CTU-IoT-Malware-Capture-17-1/2018-09-06-11-43-12-192.168.100.111-zeek-conn-log.labeled",
+      "rows": 10000,
+      "file": "followup/M17.csv",
+      "sha256": "23fa8f676bed54af167636317b517a6c4d1a7696d152f5945e222189f039c585"
+    },
+    {
+      "role": "final",
+      "capture": "M21",
+      "url": "https://mcfp.felk.cvut.cz/publicDatasets/IoT-23-Dataset-v2/CTU-IoT-Malware-Capture-21-1/2018-10-03-15-22-32-192.168.100.113-zeek-conn-log.labeled",
+      "rows": 3286,
+      "file": "final/M21.csv",
+      "sha256": "d5bfa6fb92438fd98ec61db44b972cbdb2a25afd9b5e436b1571e7922c182d3c"
+    }
+  ],
+  "cic": [
+    {
+      "name": "CIC-DDoS2019 UDP",
+      "file": "UDP.csv",
+      "url": "https://huggingface.co/datasets/baalajimaestro/CICDDoS2019/resolve/1b3677ee26ba69caa5a9c1ba91cc75cec7ad976e/03-11/UDP.csv",
+      "sha256": "64b17784e8a97abb47924918a639c7c59ea49f1eaf1fc424d6948a30bbea402e",
+      "labels": {
+        "UDP": "DDoS"
+      }
+    },
+    {
+      "name": "CIC-IDS2017 Monday",
+      "file": "CIC2017-Monday.csv",
+      "url": "https://huggingface.co/datasets/c01dsnap/CIC-IDS2017/resolve/4e9edfa727f800b6f595bc2ee7420527156562b2/Monday-WorkingHours.pcap_ISCX.csv",
+      "sha256": "bfd263043d4288552dc09fbbd6c28e5f6af2336fd6a2596718e29caa7a80abb2",
+      "labels": {
+        "BENIGN": "BENIGN"
+      }
+    }
+  ]
+}

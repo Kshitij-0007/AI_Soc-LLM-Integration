@@ -34,7 +34,13 @@ from sklearn.metrics import (
 from sklearn.model_selection import StratifiedGroupKFold, StratifiedKFold
 
 from app.core.contracts import FeatureFrame
-from app.core.model_manifest import ModelManifest, model_version_dir, write_manifest
+from app.core.decision import decision_indices, select_threshold
+from app.core.model_manifest import (
+    ModelManifest,
+    model_version_dir,
+    publish_model_directory,
+    write_manifest,
+)
 from app.core.resources import xgb_threads
 
 PROJECT_DIR = Path(__file__).resolve().parents[2]
@@ -163,18 +169,21 @@ def _holdout_metrics(
     eval_frame: FeatureFrame,
     feature_list: list[str],
     class_labels: list[str],
+    attack_threshold: float | None = None,
 ) -> dict:
     if eval_frame.y is None:
         raise ValueError("eval_frame needs labels.")
     known = eval_frame.y.isin(class_labels).to_numpy()
     X_eval = eval_frame.X.loc[known, feature_list].astype(float)
     X_eval = X_eval.replace([np.inf, -np.inf], np.nan)
-    y_eval = (
-        pd.Categorical(eval_frame.y[known], categories=class_labels).codes.astype(int)
+    y_eval = pd.Categorical(eval_frame.y[known], categories=class_labels).codes.astype(
+        int
     )
     probabilities = model.predict(xgb.DMatrix(X_eval, feature_names=feature_list))
     metrics = classification_metrics(
-        y_eval, probabilities.argmax(axis=1), class_labels
+        y_eval,
+        decision_indices(probabilities, class_labels, BENIGN, attack_threshold),
+        class_labels,
     )
     metrics["rows_with_unseen_labels_skipped"] = int((~known).sum())
     return metrics
@@ -195,6 +204,10 @@ def train_and_save(
     n_jobs: int | None = None,
     cv_folds: int = 5,
     notes: list[str] | None = None,
+    attack_threshold: float | None = None,
+    decision_validation: dict | None = None,
+    max_fpr: float = 0.01,
+    device: str = "cpu",
 ) -> dict:
     """Train, evaluate and persist an XGBoost classification model.
 
@@ -205,6 +218,9 @@ def train_and_save(
     ``n_jobs`` defaults to the runtime budget; offline training scripts can
     pass all cores. ``cv_folds=0`` skips cross-validation.
     """
+    artifact_dir = model_version_dir(models_dir, lane_id, version)
+    if artifact_dir.exists():
+        raise FileExistsError(f"Model version already exists: {artifact_dir}")
     if ff.y is None:
         raise ValueError("Training requires a label column.")
 
@@ -241,6 +257,7 @@ def train_and_save(
 
     params = {
         **BASE_PARAMS,
+        "device": device,
         "num_class": num_classes,
         "nthread": n_jobs or xgb_threads(),
     }
@@ -279,7 +296,9 @@ def train_and_save(
                     "macro_f1": float(
                         f1_score(
                             y[test_idx],
-                            probabilities.argmax(axis=1),
+                            decision_indices(
+                                probabilities, class_labels, BENIGN, attack_threshold
+                            ),
                             average="macro",
                             zero_division=0,
                         )
@@ -302,9 +321,23 @@ def train_and_save(
         verbose_eval=False,
     )
 
-    training_predictions = model.predict(
-        xgb.DMatrix(X, feature_names=feature_list)
-    ).argmax(axis=1)
+    if decision_validation:
+        scored_captures = []
+        for frame, truth, _ in decision_validation.values():
+            probability = model.predict(xgb.DMatrix(frame[feature_list]))
+            scored_captures.append(
+                (
+                    1 - probability[:, class_labels.index(BENIGN)],
+                    truth.ne(BENIGN).to_numpy(),
+                )
+            )
+        attack_threshold = select_threshold(scored_captures, max_fpr)
+    training_predictions = decision_indices(
+        model.predict(xgb.DMatrix(X, feature_names=feature_list)),
+        class_labels,
+        BENIGN,
+        attack_threshold,
+    )
     training_macro_f1 = float(
         f1_score(y, training_predictions, average="macro", zero_division=0)
     )
@@ -312,13 +345,19 @@ def train_and_save(
     scored = ~np.isnan(oof_probabilities).any(axis=1)
     oof = (
         classification_metrics(
-            y[scored], oof_probabilities[scored].argmax(axis=1), class_labels
+            y[scored],
+            decision_indices(
+                oof_probabilities[scored], class_labels, BENIGN, attack_threshold
+            ),
+            class_labels,
         )
         if folds and scored.any()
         else None
     )
     holdout = (
-        _holdout_metrics(model, eval_frame, feature_list, class_labels)
+        _holdout_metrics(
+            model, eval_frame, feature_list, class_labels, attack_threshold
+        )
         if eval_frame is not None
         else None
     )
@@ -329,13 +368,6 @@ def train_and_save(
         label: int(count)
         for label, count in zip(class_labels, class_counts, strict=True)
     }
-
-    artifact_dir = model_version_dir(models_dir, lane_id, version)
-    artifact_dir.mkdir(parents=True, exist_ok=True)
-    model_path = artifact_dir / "model.json"
-    model.save_model(str(model_path))
-    _write_json(artifact_dir / "feature_list.json", feature_list)
-    _write_json(artifact_dir / "class_labels.json", class_labels)
 
     stats = {
         "rows": int(len(X)),
@@ -350,8 +382,6 @@ def train_and_save(
         "folds": folds,
         "training_macro_f1": training_macro_f1,
     }
-    _write_json(artifact_dir / "train_stats.json", stats)
-
     if holdout is not None:
         headline, evaluation = holdout, eval_description
     elif oof is not None:
@@ -384,30 +414,33 @@ def train_and_save(
             "dataset with scripts/evaluate_netflow.py --mode cross-dataset."
         ),
     }
-    _write_json(artifact_dir / "metrics.json", metrics)
-
-    write_manifest(
-        artifact_dir,
-        ModelManifest(
-            lane_id=lane_id,
-            version=version,
-            model_format="xgboost_json",
-            model_file="model.json",
-            missing_values="native",
-            benign_label=BENIGN,
-            objective=params["objective"],
-            feature_set_version=feature_set_version,
-            data_source=data_source,
-            trained_at=datetime.now(UTC).isoformat(timespec="seconds"),
-            notes=notes or [],
-        ),
+    manifest = ModelManifest(
+        lane_id=lane_id,
+        version=version,
+        model_format="xgboost_json",
+        model_file="model.json",
+        missing_values="native",
+        benign_label=BENIGN,
+        objective=params["objective"],
+        feature_set_version=feature_set_version,
+        attack_threshold=attack_threshold,
+        data_source=data_source,
+        trained_at=datetime.now(UTC).isoformat(timespec="seconds"),
+        notes=notes or [],
     )
+    with publish_model_directory(artifact_dir) as staged:
+        model.save_model(str(staged / "model.json"))
+        _write_json(staged / "feature_list.json", feature_list)
+        _write_json(staged / "class_labels.json", class_labels)
+        _write_json(staged / "train_stats.json", stats)
+        _write_json(staged / "metrics.json", metrics)
+        write_manifest(staged, manifest)
 
     return {
         "lane_id": lane_id,
         "version": version,
         "artifact_dir": str(artifact_dir),
-        "model_path": str(model_path),
+        "model_path": str(artifact_dir / "model.json"),
         "macro_f1": metrics["macro_f1"],
         "evaluation": evaluation,
         "cross_validation_macro_f1": oof["macro_f1"] if oof else None,

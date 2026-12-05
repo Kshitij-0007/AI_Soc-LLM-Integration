@@ -8,7 +8,8 @@ import pytest
 from app.core.contracts import FeatureFrame
 from app.core.training import classification_metrics
 from app.lanes.netflow import relearning
-from app.lanes.netflow.features import FEATURE_COLUMNS
+from app.lanes.netflow.features import FEATURE_COLUMNS, V2_COLUMNS, V3_COLUMNS
+from app.lanes.netflow.train import LabeledSet
 from app.learning import netflow
 
 
@@ -61,7 +62,9 @@ def test_gate_blocks_majority_only_prediction_despite_high_accuracy():
     ],
 )
 def test_trigger_requires_a_measured_drop(monkeypatch, total, correct, expected):
-    batch = SimpleNamespace(total=total, correct=correct, digest="a", decision=None)
+    batch = SimpleNamespace(
+        total=total, correct=correct, digest="a", decision=None, actual_attacks=None
+    )
     session_factory = SimpleNamespace(begin=lambda: nullcontext(object()))
     monkeypatch.setattr(netflow, "SessionLocal", session_factory)
     monkeypatch.setattr(netflow.repo, "acquire_learning_lock", lambda s: True)
@@ -103,14 +106,27 @@ def test_review_partition_is_stable_across_batches():
     }
 
 
+@pytest.mark.parametrize("columns", [V2_COLUMNS, V3_COLUMNS])
+def test_historical_reviews_keep_missing_new_features(columns):
+    _, (frame, truth, _) = relearning.split_memory(
+        [([1.0] * len(columns), "Bot", "00000000")]
+    )
+    assert truth.tolist() == ["Bot"]
+    assert frame.iloc[0, : len(columns)].eq(1).all()
+    assert frame.iloc[0, len(columns) :].isna().all()
+
+
 def test_replay_weights_follow_only_verified_training_mistakes(monkeypatch, tmp_path):
     def vector(value):
         return [float(value)] * len(FEATURE_COLUMNS)
 
-    base = FeatureFrame(
-        pd.DataFrame([vector(1), vector(2), vector(4)], columns=FEATURE_COLUMNS),
-        pd.DataFrame(),
-        pd.Series(["BENIGN", "Bot", "Bot"]),
+    base = LabeledSet(
+        pd.DataFrame(
+            [vector(1), vector(2), vector(4), vector(1)], columns=FEATURE_COLUMNS
+        ),
+        pd.Series(["BENIGN", "Bot", "Bot", "BENIGN"]),
+        pd.Series([pd.NaT] * 4),
+        pd.Series(["baseline"] * 4),
     )
     memory = [
         (vector(2), "Bot", "a"),
@@ -120,13 +136,81 @@ def test_replay_weights_follow_only_verified_training_mistakes(monkeypatch, tmp_
     reserved = pd.DataFrame([vector(4)], columns=FEATURE_COLUMNS)
     monkeypatch.setattr(relearning, "load_labeled_features", lambda *a, **kw: base)
     monkeypatch.setattr(relearning, "infer", lambda m, x: np.array(["BENIGN"] * len(x)))
+    published = pd.DataFrame(
+        [vector(5), vector(6), vector(4), vector(5)], columns=FEATURE_COLUMNS
+    )
     replay = relearning.prepare_replay(
-        tmp_path, memory, {"held": (reserved,)}, object()
+        tmp_path,
+        memory,
+        {"held": (reserved,)},
+        object(),
+        {"published": (published, pd.Series(["Bot", "BENIGN", "Bot", "Bot"]), False)},
     )
     assert replay.reviewed_count == 2
-    assert replay.labels.loc[replay.reviewed_errors].tolist() == ["Bot", "Bot"]
-    assert (replay.reviewed_errors & replay.original).sum() == 1
-    assert set(replay.X.loc[replay.original, FEATURE_COLUMNS[0]]) == {1, 2, 3}
+    assert replay.original.sum() == 5
+    repeated = replay.original & replay.X[FEATURE_COLUMNS[0]].eq(5).to_numpy()
+    np.testing.assert_allclose(replay.weights[repeated], [np.sqrt(2)])
+    assert replay.labels.loc[replay.reviewed_errors].tolist() == ["Bot"] * 4
+    assert (replay.reviewed_errors & replay.original).sum() == 2
+    assert set(replay.X.loc[replay.original, FEATURE_COLUMNS[0]]) == {1, 2, 3, 5, 6}
+
+
+@pytest.mark.parametrize(
+    "attacks,detected,false_alerts,reason",
+    [(100, 10, 0, "attack_recall"), (100, 100, 50, "false_positive_rate")],
+)
+def test_high_accuracy_can_still_trigger_review(
+    monkeypatch, attacks, detected, false_alerts, reason
+):
+    batch = SimpleNamespace(
+        total=2000,
+        correct=2000 - (attacks - detected) - false_alerts,
+        actual_attacks=attacks,
+        detected_attacks=detected,
+        false_alerts=false_alerts,
+        decision=None,
+        digest="test",
+    )
+    monkeypatch.setattr(
+        netflow, "SessionLocal", SimpleNamespace(begin=lambda: nullcontext(object()))
+    )
+    monkeypatch.setattr(netflow.repo, "acquire_learning_lock", lambda _: True)
+    monkeypatch.setattr(
+        netflow,
+        "get_active_model_per_lane",
+        lambda _: {"netflow": SimpleNamespace(model_id=1, version="a")},
+    )
+    monkeypatch.setattr(netflow.repo, "pending_batches", lambda *a: [batch])
+    monkeypatch.setattr(netflow, "train_replacement", lambda *a: {"state": "rejected"})
+    decision = netflow.check_pending()
+    assert decision["review_accuracy"] > 0.9
+    assert decision["trigger_reasons"] == [reason]
+    assert decision["state"] == "rejected"
+
+
+def test_registration_cannot_activate_recorded_failure():
+    candidate = SimpleNamespace(
+        metrics={"release_evaluation": {"passed": False, "failed_criteria": 3}}
+    )
+    with pytest.raises(ValueError, match="3 criteria"):
+        netflow.check_manual_release(None, candidate, None)
+
+
+@pytest.mark.parametrize("failures", [[], ["recall"]])
+def test_manual_switch_rechecks_incumbent(monkeypatch, failures):
+    candidate = SimpleNamespace(metrics={}, class_labels=["BENIGN", "Bot"])
+    active = SimpleNamespace(model_path="active", class_labels=candidate.class_labels)
+    monkeypatch.setattr(netflow, "release_captures", lambda: {"mixed": object()})
+    monkeypatch.setattr(netflow, "review_partition", lambda _: ([], (pd.DataFrame(),)))
+    monkeypatch.setattr(netflow, "load_model", lambda _: object())
+    monkeypatch.setattr(netflow.learner, "compare", lambda model, tests: {"mixed": 1})
+    monkeypatch.setattr(netflow, "release_failures", lambda old, new: failures)
+    if failures:
+        with pytest.raises(ValueError, match="recall"):
+            netflow.check_manual_release(None, candidate, active)
+    else:
+        netflow.check_manual_release(None, candidate, active)
+        assert candidate.metrics["capture_evaluations"] == {"mixed": 1}
 
 
 @pytest.mark.parametrize("state", ["activated", "rejected", "superseded"])
@@ -142,6 +226,9 @@ def test_release_switch_and_temporary_artifacts(monkeypatch, tmp_path, state):
     learner = netflow.learner
     monkeypatch.setattr(netflow, "PROJECT_DIR", tmp_path)
     monkeypatch.setattr(netflow, "CTU_CAPTURE_DIR", tmp_path / "absent")
+    monkeypatch.setattr(netflow.iot23, "verify_separation", lambda: None)
+    monkeypatch.setattr(netflow.iot23, "load_captures", lambda role: {})
+    monkeypatch.setattr(netflow, "cic_control_captures", lambda: {})
     monkeypatch.setattr(
         type(netflow.settings), "models_path", property(lambda s: tmp_path)
     )
@@ -166,7 +253,7 @@ def test_release_switch_and_temporary_artifacts(monkeypatch, tmp_path, state):
     target = tmp_path / "netflow_model"
     target.mkdir()
 
-    def fit(root, memory, tests, scratch, version, incumbent):
+    def fit(root, memory, tests, scratch, version, incumbent, **kwargs):
         assert incumbent is model
         path = scratch / version
         path.mkdir()
