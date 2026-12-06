@@ -29,57 +29,27 @@ def validate(df: pd.DataFrame, spec: LaneSpec) -> ValidationResult:
         "unknown_columns": [],
     }
 
-    # Step 1: Normalize column names - strip whitespace
-    df_columns_stripped = df.columns.str.strip().tolist()
-    df = df.copy()
-    df.columns = df_columns_stripped
-
-    # Map original names to stripped names
-    name_map = dict(zip(df.columns, df_columns_stripped, strict=False))
-
-    # Step 2: Apply aliases - build a mapping from alias -> canonical name
-    alias_map: dict[str, str] = {}
-    for col_spec in spec.columns.required + spec.columns.optional:
-        for alias in col_spec.aliases:
-            alias_map[alias.strip().lower()] = col_spec.name.strip().lower()
-
-    # Rename columns based on aliases
-    renamed_columns: dict[str, str] = {}
-    new_cols = []
-    for col in df.columns:
-        col_lower = col.strip().lower()
-        if col_lower in alias_map:
-            canonical = alias_map[col_lower]
-            if col != canonical:
-                renamed_columns[col] = canonical
-                new_cols.append(canonical)
-            else:
-                new_cols.append(col)
-        else:
-            new_cols.append(col)
-
-    df.columns = new_cols
-    report["renamed"] = {
-        name_map.get(k, k): v for k, v in renamed_columns.items()
+    column_names = {
+        name.strip().casefold(): column.name
+        for column in spec.columns.required + spec.columns.optional
+        for name in (column.name, *column.aliases)
     }
-
-    # Step 3: Check required columns
-    missing_required: list[str] = []
-    for req in spec.columns.required:
-        col_name = req.name.strip().lower()
-        if col_name not in [c.strip().lower() for c in df.columns]:
-            # Also try aliases
-            found_alias = False
-            for alias in req.aliases:
-                if alias.strip().lower() in [c.strip().lower() for c in df.columns]:
-                    found_alias = True
-                    break
-            if not found_alias:
-                missing_required.append(req.name)
+    normalized = {
+        name: column_names.get(str(name).strip().casefold(), str(name).strip())
+        for name in df.columns
+    }
+    df = df.rename(columns=normalized)
+    report["renamed"] = {k: v for k, v in normalized.items() if k != v}
+    missing_required = [col.name for col in spec.columns.required if col.name not in df]
+    ambiguous = sorted(
+        set(df.columns[df.columns.duplicated()]) & set(column_names.values())
+    )
+    if ambiguous:
+        report["ambiguous_columns"] = ambiguous
 
     report["missing_required"] = missing_required
 
-    if missing_required:
+    if missing_required or ambiguous:
         report["status"] = "rejected"
         report["rows_valid"] = 0
         report["rows_rejected"] = report["rows_total"]
@@ -100,8 +70,7 @@ def validate(df: pd.DataFrame, spec: LaneSpec) -> ValidationResult:
     # is training-only, so its absence is expected on uploads).
     missing_optional: list[str] = []
     for opt in spec.columns.optional:
-        col_name = opt.name.strip().lower()
-        if col_name not in [c.strip().lower() for c in df.columns]:
+        if opt.name not in df:
             if opt.name != spec.label_column:
                 missing_optional.append(opt.name)
             # Column missing - fill with default

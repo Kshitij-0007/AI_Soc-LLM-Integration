@@ -41,7 +41,11 @@ def missing_columns_message(validated: ValidationResult, spec: LaneSpec) -> str:
         column = spec.columns.get_by_name(name)
         aliases = column.aliases if column else []
         parts.append(f"{name} (also tried: {', '.join(aliases)})" if aliases else name)
-    message = "missing required columns: " + "; ".join(parts)
+    problems = ["missing required columns: " + "; ".join(parts)] if parts else []
+    ambiguous = validated.validation_report.get("ambiguous_columns", [])
+    if ambiguous:
+        problems.append("multiple input columns map to: " + ", ".join(ambiguous))
+    message = ". ".join(problems)
     if spec.source_formats:
         message += (
             f". Lane '{spec.lane_id}' accepts these exports: "

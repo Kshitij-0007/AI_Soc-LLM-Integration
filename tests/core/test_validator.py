@@ -28,6 +28,32 @@ def test_missing_required_rejected(netflow_spec, netflow_samples):
     assert result.missing_required == ["dst_port"]
 
 
+def test_mixed_case_aliases_preserve_required_and_optional_values(
+    netflow_spec, netflow_samples
+):
+    original = parse(netflow_samples / "valid_sample.csv").assign(protocol="tcp")
+    upload = original.rename(
+        columns={"dst_port": " DPORT ", "src_ip": "SRC_IP", "protocol": "PROTOCOL"}
+    )
+    result = validate(upload, netflow_spec)
+    assert result.rows_valid == len(original)
+    for field in ("dst_port", "src_ip", "protocol"):
+        assert result.clean_df[field].equals(original[field])
+    assert result.renamed[" DPORT "] == "dst_port"
+
+
+def test_ambiguous_input_headers_give_actionable_rejection(
+    netflow_spec, netflow_samples
+):
+    data = parse(netflow_samples / "valid_sample.csv").assign(DPORT=9)
+    result = validate(data, netflow_spec)
+    assert result.status == "rejected"
+    assert result.rows_valid == 0
+    assert "multiple input columns map to: dst_port" in missing_columns_message(
+        result, netflow_spec
+    )
+
+
 def test_wrong_lane_gives_readable_message(netflow_spec):
     cloud_file = LANES_DIR / "cloud_entity" / "samples" / "valid_sample.csv"
     df = parse(cloud_file)

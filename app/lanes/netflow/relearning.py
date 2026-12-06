@@ -65,15 +65,9 @@ def reviewed_frame(path, ddos2019=False, published_labels=None):
     return build_features(checked.clean_df, spec)
 
 
-def infer(model, X):
+def infer(model: predictor.LoadedModel, X: pd.DataFrame) -> np.ndarray:
     matrix = predictor.prepare_matrix(model, X)
-    probs = model.booster.inplace_predict(matrix)
-    indices = predictor.decision_indices(
-        probs,
-        model.class_labels,
-        model.manifest.benign_label,
-        model.manifest.attack_threshold,
-    )
+    _, indices = predictor.score_matrix(model, matrix)
     return np.asarray(model.class_labels)[indices]
 
 

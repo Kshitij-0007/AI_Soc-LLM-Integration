@@ -155,6 +155,8 @@ def test_legacy_folder_without_manifest_uses_median(tmp_path):
 
 
 def test_binary_external_model(tmp_path):
+    from app.lanes.netflow.relearning import infer
+
     X = pd.DataFrame({"x": np.linspace(-1, 1, 60)})
     y = (X["x"] > 0).astype(int)
     booster = xgb.train(
@@ -176,6 +178,8 @@ def test_binary_external_model(tmp_path):
     )
     model = predictor.load_model(model_dir)
     assert model.feature_list == ["x"]  # read from the booster
-    out = predictor.predict(model, pd.DataFrame({"x": [-0.9, 0.9]}), shap_top_k=1)
+    upload = pd.DataFrame({"x": [-0.9, 0.9]})
+    out = predictor.predict(model, upload, shap_top_k=1, chunk_rows=1)
+    assert infer(model, upload).tolist() == out["predicted_class"].tolist()
     assert list(out["predicted_class"]) == ["BENIGN", "Malicious"]
     assert out["shap_top_features"].iloc[1][0]["contribution"] > 0

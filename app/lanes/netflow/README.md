@@ -18,6 +18,12 @@ canonical columns in `spec.yaml` (`adapters.py`):
 Other layouts must use the canonical names, otherwise the job fails with
 `missing required columns: ...`.
 
+To annotate a supported CSV with the active model's first-pass decisions, run
+`python scripts/score_netflow_csv.py --data flows.csv --output predictions.csv`.
+The output retains the flow columns and adds the predicted class, confidence
+and probabilities. The command prints the model version, exporter and any
+compatibility warnings. Ground-truth metrics cover rows with recognized labels.
+
 ## Features and version compatibility
 
 The 30 version 2 behavioural features in `features.py` cover log sizes and duration, derived

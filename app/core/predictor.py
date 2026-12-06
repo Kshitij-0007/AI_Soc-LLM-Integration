@@ -186,21 +186,12 @@ def _probabilities(model: LoadedModel, matrix: pd.DataFrame) -> np.ndarray:
     return raw
 
 
-def predict(
-    model: LoadedModel,
-    X: pd.DataFrame,
-    shap_top_k: int = 5,
-    shap_max_rows: int = 2000,
-    chunk_rows: int = 200_000,
-) -> pd.DataFrame:
-    """Score every row.
-
-    Returns columns: ``predicted_class``, ``confidence``,
-    ``class_probabilities`` (dict per row) and ``shap_top_features`` (list per
-    row, filled only for the most confident non-benign rows, at most
-    ``shap_max_rows``). Every row is always predicted.
-    """
-    matrix = prepare_matrix(model, X)
+def score_matrix(
+    model: LoadedModel, matrix: pd.DataFrame, chunk_rows: int = 200_000
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return probabilities and chosen class indices for a prepared matrix."""
+    if chunk_rows < 1:
+        raise ValueError("chunk_rows must be positive")
     parts = [
         _probabilities(model, matrix.iloc[start : start + chunk_rows])
         for start in range(0, len(matrix), chunk_rows)
@@ -208,13 +199,26 @@ def predict(
     probabilities = (
         np.vstack(parts) if parts else np.empty((0, len(model.class_labels)))
     )
-    labels = np.array(model.class_labels, dtype=object)
     class_index = decision_indices(
         probabilities,
         model.class_labels,
         model.manifest.benign_label,
         model.manifest.attack_threshold,
     )
+    return probabilities, class_index
+
+
+def predict(
+    model: LoadedModel,
+    X: pd.DataFrame,
+    shap_top_k: int = 5,
+    shap_max_rows: int = 2000,
+    chunk_rows: int = 200_000,
+) -> pd.DataFrame:
+    """Score every row and optionally explain the most confident alerts."""
+    matrix = prepare_matrix(model, X)
+    probabilities, class_index = score_matrix(model, matrix, chunk_rows)
+    labels = np.array(model.class_labels, dtype=object)
     confidence = probabilities[np.arange(len(probabilities)), class_index]
 
     result = pd.DataFrame(

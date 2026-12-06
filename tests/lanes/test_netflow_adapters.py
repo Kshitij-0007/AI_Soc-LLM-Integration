@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 
 from app.lanes.netflow.adapters import detect_format, to_canonical
-from app.lanes.netflow.parser import parse
+from app.lanes.netflow.parser import parse, read_raw
 
 
 def _cic2017_row(**overrides) -> dict:
@@ -34,6 +34,36 @@ def _cic2017_row(**overrides) -> dict:
     return row
 
 
+def test_annotation_preserves_source_columns_and_scoring_row_order(tmp_path):
+    rows = [
+        _cic2017_row(note="first"),
+        {"note": "metadata only"},
+        _cic2017_row(note="last"),
+    ]
+    path = tmp_path / "export.csv"
+    pd.DataFrame(rows).to_csv(path, index=False)
+    raw = read_raw(path, preserve_columns=True)
+    assert list(raw["note"]) == ["first", "last"]
+    converted, _ = to_canonical(raw)
+    pd.testing.assert_frame_equal(converted, parse(path))
+
+
+def test_mixed_offsets_group_into_the_same_utc_minute():
+    raw = pd.DataFrame(
+        {
+            "flow_duration_ms": [12, 14, 16],
+            "dst_port": [443] * 3,
+            "timestamp": [
+                "2026-12-06T01:00:15+01:00",
+                "2026-12-06T00:00:15Z",
+                "2026-12-05T19:00:15-05:00",
+            ],
+        }
+    )
+    result, _ = to_canonical(raw)
+    assert result.timestamp.eq(pd.Timestamp("2026-12-06 00:00:15")).all()
+
+
 def test_cicflowmeter_2017_units_and_names():
     df, fmt = to_canonical(pd.DataFrame([_cic2017_row()]))
     assert fmt == "cicflowmeter"
@@ -51,6 +81,17 @@ def test_cicflowmeter_2017_units_and_names():
 def test_cicflowmeter_invalid_header_length_uses_estimate():
     df, _ = to_canonical(pd.DataFrame([_cic2017_row(**{" Fwd Header Length": -5})]))
     assert df.iloc[0]["total_fwd_bytes"] == pytest.approx(1000 + 10 * 40)
+
+
+def test_cic_overnight_flows_and_explicit_am_keep_their_hour():
+    raw = pd.DataFrame([
+        _cic2017_row(**{" Timestamp": "06/12/2026 01:05"}),
+        _cic2017_row(**{" Timestamp": "06/07/2017 01:05:00 AM"}),
+    ])
+    converted, _ = to_canonical(raw)
+    assert converted.timestamp.tolist() == [
+        pd.Timestamp("2026-12-06 01:05"), pd.Timestamp("2017-07-06 01:05")
+    ]
 
 
 def test_cicflowmeter_2018_short_names():

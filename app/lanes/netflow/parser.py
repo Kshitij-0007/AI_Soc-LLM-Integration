@@ -18,7 +18,7 @@ CHUNK_ROWS = 200_000
 _ENCODINGS = ("utf-8", "latin1")
 
 
-def _read_csv(path: Path) -> pd.DataFrame:
+def _read_csv(path: Path, preserve_columns: bool) -> pd.DataFrame:
     last_error: Exception | None = None
     for encoding in _ENCODINGS:
         try:
@@ -31,7 +31,7 @@ def _read_csv(path: Path) -> pd.DataFrame:
             chunks = pd.read_csv(
                 path,
                 encoding=encoding,
-                usecols=usecols,
+                usecols=None if preserve_columns else usecols,
                 low_memory=False,
                 chunksize=CHUNK_ROWS,
                 na_values=["Infinity", "-Infinity", "inf", "-inf", "NaN", "-"],
@@ -39,7 +39,8 @@ def _read_csv(path: Path) -> pd.DataFrame:
             )
             # Some exports (CIC-IDS2017 Thursday) end with blank rows.
             return pd.concat(
-                (chunk.dropna(how="all") for chunk in chunks), ignore_index=True
+                (chunk.dropna(how="all", subset=usecols) for chunk in chunks),
+                ignore_index=True,
             )
         except UnicodeDecodeError as error:
             last_error = error
@@ -72,13 +73,19 @@ def _is_zeek_tsv(path: Path) -> bool:
         return handle.readline().startswith("#separator")
 
 
-def read_raw(path: Path, fmt: str = "csv") -> pd.DataFrame:
-    """Read the file as-is, without converting columns."""
+def read_raw(
+    path: Path, fmt: str = "csv", *, preserve_columns: bool = False
+) -> pd.DataFrame:
+    """Read exporter fields, optionally keeping extra columns for annotated output."""
     fmt = fmt.lower()
     if fmt in {"jsonl", "json"}:
         return pd.read_json(path, lines=fmt == "jsonl")
     if fmt in {"csv", "log", "tsv", "txt"}:
-        return _read_zeek_tsv(path) if _is_zeek_tsv(path) else _read_csv(path)
+        return (
+            _read_zeek_tsv(path)
+            if _is_zeek_tsv(path)
+            else _read_csv(path, preserve_columns)
+        )
     raise ValueError(f"Unsupported format: {fmt}")
 
 

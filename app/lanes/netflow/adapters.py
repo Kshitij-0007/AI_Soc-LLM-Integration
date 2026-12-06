@@ -127,19 +127,19 @@ def _parse_times(values: pd.Series, formats: list[str]) -> pd.Series:
     """Try explicit formats first (fast, unambiguous), then a mixed fallback."""
     text = values.astype("string").str.strip()
     result = pd.Series(pd.NaT, index=values.index, dtype="datetime64[ns]")
-    for fmt in formats:
+    for fmt in (*formats, "ISO8601"):
         missing = result.isna() & text.notna()
         if not missing.any():
             break
-        parsed = pd.to_datetime(text[missing], format=fmt, errors="coerce")
+        parsed = pd.to_datetime(
+            text[missing], format=fmt, errors="coerce", utc=True
+        ).dt.tz_localize(None)
         result.loc[missing] = parsed
     missing = result.isna() & text.notna()
     if missing.any():
         parsed = pd.to_datetime(
-            text[missing], format="mixed", dayfirst=True, errors="coerce"
-        )
-        if getattr(parsed.dt, "tz", None) is not None:
-            parsed = parsed.dt.tz_convert(None)
+            text[missing], format="mixed", dayfirst=True, errors="coerce", utc=True
+        ).dt.tz_localize(None)
         result.loc[missing] = parsed
     return result
 
@@ -175,13 +175,14 @@ def _from_canonical(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def _cic_working_hours(times: pd.Series) -> pd.Series:
-    """CIC-IDS2017 writes afternoon times on a 12-hour clock without AM/PM.
-
-    Captures ran roughly 08:00-18:00, so hours 1-7 are afternoon hours.
-    """
-    early = times.dt.hour.between(1, 7)
-    return times.where(~early, times + pd.Timedelta(hours=12))
+def _cic_working_hours(times: pd.Series, original: pd.Series) -> pd.Series:
+    """Disambiguate the unmarked 12-hour clock in the July 2017 CIC capture."""
+    capture_week = times.dt.normalize().between("2017-07-03", "2017-07-07")
+    unmarked = original.astype("string").str.strip().str.fullmatch(
+        r"\d{1,2}/\d{1,2}/2017\s+\d{1,2}:\d{2}(:\d{2})?", na=False
+    )
+    afternoon = capture_week & unmarked & times.dt.hour.between(1, 7)
+    return times.where(~afternoon, times + pd.Timedelta(hours=12))
 
 
 def _from_cicflowmeter(df: pd.DataFrame) -> pd.DataFrame:
@@ -191,8 +192,9 @@ def _from_cicflowmeter(df: pd.DataFrame) -> pd.DataFrame:
         return next((n for n in names if n in df.columns), names[0])
 
     out = pd.DataFrame(index=df.index)
+    original_times = _col(df, "timestamp")
     times = _parse_times(
-        _col(df, "timestamp"),
+        original_times,
         [
             "%d/%m/%Y %H:%M:%S",
             "%d/%m/%Y %H:%M",
@@ -200,7 +202,9 @@ def _from_cicflowmeter(df: pd.DataFrame) -> pd.DataFrame:
             "%Y-%m-%d %H:%M:%S",
         ],
     )
-    out["timestamp"] = _cic_working_hours(times) if "destination port" in df else times
+    out["timestamp"] = (
+        _cic_working_hours(times, original_times) if "destination port" in df else times
+    )
     out["src_ip"] = _text(df, pick("source ip", "src ip"))
     out["dst_ip"] = _text(df, pick("destination ip", "dst ip"))
     out["src_port"] = _num(df, pick("source port", "src port"))
