@@ -1,11 +1,17 @@
 # AI-SOC NetFlow service
 
-The local API accepts NetFlow CSV and JSONL uploads and writes jobs, events and predictions to PostgreSQL. Run these commands from the project root with Python 3.11 or later.
+The local API accepts NetFlow CSV and JSONL uploads and writes jobs, events and predictions to PostgreSQL. The Python service, its tests and training tools live in `backend/`. The `frontend/` directory is reserved for the web client. Use Python 3.11 or later. From the repository root, start with:
+
+```powershell
+cd backend
+```
+
+Run the following commands from that directory.
 
 1. Install the dependencies with `python -m pip install -r requirements.txt`.
 2. On a new checkout, copy `.env.example` to `.env` and enter the connection URL for your PostgreSQL database. Set `ENABLED_LANES=["netflow"]` for NetFlow only.
 3. Run `python scripts/init_db.py` to create the tables and apply pending migrations in the configured database.
-4. On a fresh database, train the baseline using the [NetFlow public 100k recipe](app/lanes/netflow/README.md#files-and-reproduction). Register that baseline once. On an installation with an active model, start the API directly. Initial registration establishes a comparator. Field accuracy requires independent measurement.
+4. On a fresh database, train the baseline using the [NetFlow public 100k recipe](backend/app/lanes/netflow/README.md#files-and-reproduction). Register that baseline once. On an installation with an active model, start the API directly. Initial registration establishes a comparator. Field accuracy requires independent measurement.
 
 ```powershell
 python scripts/register_models.py netflow public-100k-v1 --activate
@@ -30,7 +36,7 @@ a corrections-only or attack-enriched sample describe that sample's mix.
 
 Apply migrations with `python scripts/init_db.py`. For a new installation,
 download the public replay inputs using the 100k recipe in the
-[lane guide](app/lanes/netflow/README.md), then run
+[lane guide](backend/app/lanes/netflow/README.md), then run
 `python scripts/fetch_learning_checks.py` for the pinned independent files.
 Install and verify the IoT-23 pack with `python scripts/fetch_iot23_netflow.py` before enabling retraining. Start the API to run the
 watcher. For immediate ingestion or a status check, use:
@@ -98,7 +104,9 @@ Use a new version name for each fit. The command below uses a CUDA-capable
 XGBoost installation. Use `--device cpu` for CPU training.
 
 ```powershell
+python scripts/init_db.py
 python scripts/fetch_iot23_netflow.py
+python scripts/fetch_learning_checks.py
 python scripts/train_netflow_first_pass.py --version netflow-next --device cuda --promote-if-qualified
 ```
 
@@ -134,7 +142,7 @@ Publisher data and capture descriptions are available in the
 
 ## Uploaded datasets
 
-Each API run stores original files in `data/uploads/<run_id>/raw/` and creates
+Each API run stores original files in the repository-level `data/uploads/<run_id>/raw/` and creates
 `train/` and `test/` directories for later preparation. Scoring accepts unlabeled files.
 
 Prepare a labeled binary demo dataset with the existing separation script:

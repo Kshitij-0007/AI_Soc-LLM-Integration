@@ -1,0 +1,57 @@
+[
+  {
+    "name": "CIC17 Wednesday supplement",
+    "role": "training",
+    "group": "2017-07-05",
+    "file": "training/Wednesday-workingHours.pcap_ISCX.csv",
+    "url": "https://huggingface.co/datasets/c01dsnap/CIC-IDS2017/resolve/4e9edfa727f800b6f595bc2ee7420527156562b2/Wednesday-workingHours.pcap_ISCX.csv",
+    "sha256": "cb3635e0aecebedee149bfaf47f9336fac8d3d553a5b2355ed489310c7b53e06",
+    "rows": 9509
+  },
+  {
+    "name": "CIC17 Friday DDoS supplement",
+    "role": "training",
+    "group": "2017-07-07",
+    "file": "training/Friday-WorkingHours-Afternoon-DDos.pcap_ISCX.csv",
+    "url": "https://huggingface.co/datasets/c01dsnap/CIC-IDS2017/resolve/4e9edfa727f800b6f595bc2ee7420527156562b2/Friday-WorkingHours-Afternoon-DDos.pcap_ISCX.csv",
+    "sha256": "51b3ac048ea67a403fb23598d9138bfc16dc66b1d8f8744b00694c46bdd4faf5",
+    "rows": 9222
+  },
+  {
+    "name": "NF-ToN training supplement",
+    "role": "training",
+    "group": "NF-ToN-train",
+    "file": "training/NF-ToN-IoT-v2-train.csv",
+    "url": "https://huggingface.co/datasets/Nora9029/NF-ToN-IoT-v2/resolve/4e951f835487ee57ee5da5dae2eaeb704908ab38/NF-ToN-IoT-v2-train.csv",
+    "sha256": "b7df612e8afad21682787c325551a5363fde2b33c6c25d8488d732dd527d0599",
+    "rows": 20031
+  },
+  {
+    "name": "CIC18 March 1",
+    "role": "development",
+    "group": "2018-03-01",
+    "file": "development/Thursday-01-03-2018_TrafficForML_CICFlowMeter.csv",
+    "url": "https://huggingface.co/datasets/c01dsnap/CIC-IDS2018/resolve/236baa10495af451de38485123a90f60e7632bbd/Thursday-01-03-2018_TrafficForML_CICFlowMeter.csv",
+    "sha256": "4ee4a3364929eb7d700548cdb0b5f36db71dcd556c89c931ebc92435ef7f3033",
+    "rows": 9366
+  },
+  {
+    "name": "CIC18 February 28",
+    "role": "holdout",
+    "group": "2018-02-28",
+    "file": "holdout/Wednesday-28-02-2018_TrafficForML_CICFlowMeter.csv",
+    "url": "https://huggingface.co/datasets/c01dsnap/CIC-IDS2018/resolve/236baa10495af451de38485123a90f60e7632bbd/Wednesday-28-02-2018_TrafficForML_CICFlowMeter.csv",
+    "sha256": "f2ce6c587897e293802e13a83bd7a2688605d9e12899d72fd64240bc400c6ead",
+    "rows": 8952
+  },
+  {
+    "name": "NF-BoT-IoT v1 regression",
+    "role": "regression",
+    "group": "NF-BoT-IoT",
+    "file": "regression/NF-BoT-IoT-v1.csv",
+    "url": "https://www.kaggle.com/api/v1/datasets/download/jing225/nf-iot-v1/NF-BoT-IoT.csv?datasetVersionNumber=1",
+    "source_sha256": "0dcaeb12918dccee4127e537863366958a2fdc222fda06e0b1b0458c31a429ff",
+    "sha256": "c5daea8cf7b5fb1b2c143434c4cd004a859f96b79bf553e141b38c00dabae092",
+    "rows": 12002
+  }
+]

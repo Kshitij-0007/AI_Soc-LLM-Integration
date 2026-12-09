@@ -16,3 +16,14 @@ __pycache__/
 .idea/
 
 /data/datasets/
+
+# Backend runtime files and downloaded training data
+/backend/data/uploads/
+/backend/data/reviewed/
+/backend/data/processed/
+/backend/data/raw/*/real/
+/backend/data/datasets/
+/backend/models/
+/backend/outputs/
+/backend/.pytest_cache/
+/backend/.ruff_cache/
