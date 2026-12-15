@@ -118,6 +118,12 @@ def register(lane_id: str, version: str, activate: bool, force: bool) -> None:
     from app.db.session import SessionLocal
 
     model, problems = check_model(lane_id, version)
+    if activate and lane_id == "siem_edr":
+        from app.lanes.siem_edr.release import check_release
+
+        if problems:
+            raise ValueError("Incompatible SIEM artifact: " + ", ".join(problems))
+        check_release(model)
     for problem in problems:
         print(f"  ! {problem}")
     if problems and activate and lane_id == "netflow":
@@ -213,9 +219,20 @@ def main() -> None:
 
     try:
         if args.check_release:
-            if args.lane_id != "netflow":
-                parser.error("--check-release is available for netflow")
-            verify_netflow_release(args.version)
+            if args.lane_id == "siem_edr":
+                from app.lanes.siem_edr.release import check_release
+
+                model, problems = check_model(args.lane_id, args.version)
+                if problems:
+                    raise ValueError(
+                        "Incompatible SIEM artifact: " + ", ".join(problems)
+                    )
+                check_release(model)
+                print(f"SIEM release checks passed for {args.version}")
+            elif args.lane_id == "netflow":
+                verify_netflow_release(args.version)
+            else:
+                parser.error("--check-release is available for netflow and siem_edr")
             return
         register(args.lane_id, args.version, args.activate, args.force)
     except ValueError as exc:

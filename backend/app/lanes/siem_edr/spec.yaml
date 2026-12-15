@@ -13,9 +13,13 @@ behavior:
   on_unknown_columns: ignore
 columns:
   required:
-    - {name: timestamp, type: datetime}
-    - {name: host_name, type: string}
-    - {name: event_id, type: int}
+    - {name: timestamp, type: datetime, aliases: [TimeCreated, "@timestamp"]}
+    - {name: host_name, type: string, aliases: [Computer, ComputerName, host.name, winlog.computer_name]}
+    - {name: event_id, type: int, aliases: [EventID, event.code, winlog.event_id]}
   optional:
     - {name: user_name, type: string, default: "unknown"}
     - {name: src_ip, type: string, default: null, aliases: [ip, source_ip]}
+    - {name: channel, type: string, default: unknown, aliases: [LogName, winlog.channel]}
+    - {name: label, type: string, default: null}
+    - {name: logon_type, type: int, default: null, aliases: [LogonType, winlog.event_data.LogonType]}
+    - {name: target_image, type: string, default: null, aliases: [TargetImage, winlog.event_data.TargetImage]}

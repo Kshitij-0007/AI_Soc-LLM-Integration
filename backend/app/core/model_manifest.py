@@ -67,6 +67,7 @@ class ModelManifest(BaseModel):
     missing_values: Literal["native", "median", "zero"] = "native"
     benign_label: str = "BENIGN"
     attack_threshold: float | None = Field(default=None, gt=0, le=1)
+    detection_rounds: int | None = Field(default=None, gt=0)
     objective: str | None = None
     # Version of the lane's features.py the model was trained with. The
     # predictor refuses to score when the lane produces different features.

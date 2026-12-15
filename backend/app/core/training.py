@@ -411,7 +411,7 @@ def train_and_save(
             "Scores only describe data like the evaluation set. Accuracy on a "
             "network or exporter the model never saw can be much lower; check "
             "the compatibility report on each upload and evaluate on a second "
-            "dataset with scripts/evaluate_netflow.py --mode cross-dataset."
+            "dataset before deployment."
         ),
     }
     manifest = ModelManifest(

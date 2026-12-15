@@ -167,9 +167,10 @@ def prepare_matrix(model: LoadedModel, X: pd.DataFrame) -> pd.DataFrame:
     return matrix
 
 
-def _probabilities(model: LoadedModel, matrix: pd.DataFrame) -> np.ndarray:
+def _score_chunk(model: LoadedModel, matrix: pd.DataFrame):
     dmatrix = xgb.DMatrix(matrix, feature_names=model.feature_list)
-    raw = model.booster.predict(dmatrix)
+    rounds = model.manifest.detection_rounds
+    raw = model.booster.predict(dmatrix, iteration_range=(0, rounds or 0))
     if raw.ndim == 1:
         # Binary objective: probability of class 1.
         if len(model.class_labels) != 2:
@@ -183,7 +184,21 @@ def _probabilities(model: LoadedModel, matrix: pd.DataFrame) -> np.ndarray:
             f"Model outputs {raw.shape[1]} classes but class_labels has "
             f"{len(model.class_labels)}"
         )
-    return raw
+    benign = model.manifest.benign_label
+    labels = model.class_labels
+    decisions = decision_indices(raw, labels, benign, model.manifest.attack_threshold)
+    if rounds is not None:
+        # Keep the original alert decision and distribute its probability mass
+        # across families using the refined margins. Softmax only over attacks.
+        benign_id = labels.index(benign)
+        families = np.flatnonzero(np.arange(len(labels)) != benign_id)
+        margins = model.booster.predict(dmatrix, output_margin=True)[:, families]
+        weights = np.exp(margins - margins.max(axis=1, keepdims=True))
+        weights /= weights.sum(axis=1, keepdims=True)
+        raw[:, families] = weights * (1 - raw[:, [benign_id]])
+        alerts = decisions != benign_id
+        decisions[alerts] = families[weights[alerts].argmax(axis=1)]
+    return raw, decisions
 
 
 def score_matrix(
@@ -193,19 +208,13 @@ def score_matrix(
     if chunk_rows < 1:
         raise ValueError("chunk_rows must be positive")
     parts = [
-        _probabilities(model, matrix.iloc[start : start + chunk_rows])
+        _score_chunk(model, matrix.iloc[start : start + chunk_rows])
         for start in range(0, len(matrix), chunk_rows)
     ]
-    probabilities = (
-        np.vstack(parts) if parts else np.empty((0, len(model.class_labels)))
-    )
-    class_index = decision_indices(
-        probabilities,
-        model.class_labels,
-        model.manifest.benign_label,
-        model.manifest.attack_threshold,
-    )
-    return probabilities, class_index
+    if not parts:
+        return np.empty((0, len(model.class_labels))), np.empty(0, dtype=int)
+    probabilities, decisions = zip(*parts, strict=True)
+    return np.vstack(probabilities), np.concatenate(decisions)
 
 
 def predict(
