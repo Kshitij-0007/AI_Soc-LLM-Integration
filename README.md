@@ -1,5 +1,9 @@
 # AI-SOC NetFlow service
 
+The Windows SIEM/EDR lane scores five-minute host windows. Its
+[lane guide](backend/app/lanes/siem_edr/README.md) covers input fields,
+training, measured performance, and offline scoring.
+
 The local API accepts NetFlow CSV and JSONL uploads and writes jobs, events and predictions to PostgreSQL. The Python service, its tests and training tools live in `backend/`. The `frontend/` directory is reserved for the web client. Use Python 3.11 or later. From the repository root, start with:
 
 ```powershell

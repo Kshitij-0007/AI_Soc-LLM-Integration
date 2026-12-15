@@ -65,6 +65,9 @@ def main() -> int:
         return 1
 
     ff = load_build_features(args.lane_id, lane_dir)(validated.clean_df, spec)
+    if args.lane_id == "siem_edr" and ff.y is not None:
+        # SIEM predictions and their comparison labels are both host windows.
+        labels = ff.y if ff.y.notna().any() else None
     model_dir = model_version_dir(PROJECT_DIR / "models", args.lane_id, args.version)
     predictions, report = score_frame(
         ff,
@@ -78,7 +81,10 @@ def main() -> int:
     print("\nCompatibility report:")
     print(json.dumps(report, indent=2))
 
-    if labels is not None and labels.notna().any():
+    if (
+        labels is not None
+        and labels.isin(predictions["class_probabilities"].iloc[0]).any()
+    ):
         from app.core.training import classification_metrics
 
         known = labels.reset_index(drop=True)

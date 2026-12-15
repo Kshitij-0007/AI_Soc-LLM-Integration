@@ -1,24 +1,29 @@
+"""Read flat Windows event exports and Winlogbeat JSON Lines."""
+
+import json
 from pathlib import Path
 
 import pandas as pd
 
 
 def parse(path: Path, fmt: str = "csv") -> pd.DataFrame:
-    """Raw file to DataFrame. No cleaning. Validation happens in core.
-
-    For SIEM/EDR logs:
-    - Parse CSV or JSONL format
-    - Strip whitespace from column names
-    - Handle missing values
-    """
     if fmt == "csv":
-        df = pd.read_csv(path, dtype=str)
-        # Strip whitespace from column names
-        df.columns = df.columns.str.strip()
-        return df
+        frame = pd.read_csv(path, dtype=str)
     elif fmt == "jsonl":
-        df = pd.read_json(path, lines=True, dtype=str)
-        df.columns = df.columns.str.strip()
-        return df
+        with path.open(encoding="utf-8-sig") as stream:
+            frame = pd.json_normalize(
+                json.loads(line) for line in stream if line.strip()
+            )
+        # ECS and Winlogbeat commonly carry the same value under both names.
+        for preferred, fallback in (
+            ("event.code", "winlog.event_id"),
+            ("host.name", "winlog.computer_name"),
+        ):
+            if fallback in frame:
+                values = frame.pop(fallback)
+                frame[preferred] = frame.get(preferred, values).fillna(values)
     else:
-        raise ValueError(f"Unsupported format: {fmt}")
+        raise ValueError(f"Unsupported SIEM format: {fmt}")
+    frame.columns = frame.columns.str.strip()
+    frame.attrs["source_format"] = f"windows_events_{fmt}"
+    return frame
