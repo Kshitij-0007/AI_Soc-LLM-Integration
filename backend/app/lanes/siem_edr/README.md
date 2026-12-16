@@ -140,3 +140,28 @@ The held-out predictions correctly named 278/995 attack windows, including
 278/605 flagged windows. The final booster used all Splunk windows, so these
 recordings must be excluded from future independent release tests. Their
 labels describe entire scenarios and there are no benign controls.
+
+## Attack detector (BENIGN vs ATTACK)
+
+From `backend/` with the virtual environment active:
+
+```bash
+python -m app.lanes.siem_edr.detect train
+python -m app.lanes.siem_edr.detect test
+python -m app.lanes.siem_edr.detect test --recordings
+python -m app.lanes.siem_edr.detect test --data data/datasets/siem_web_v1/test
+```
+
+This model only separates attacks from benign activity. It does not name the
+attack family, is not registered with the API, and is written to
+`outputs/evaluation/siem_edr/detector`. `test` uses a stratified random 70/15/15
+row split, the protocol of the CIC-IDS2017 experiment. Windows from one recording
+can be on both sides of that split, so the report also prints five-fold results
+with whole recordings held out. That figure is the better estimate for new hosts.
+The recipe was chosen on the recording-held-out folds, so it is slightly
+optimistic. `siem_web_v1/test` was not used for fitting or selection. It contains
+attacks only and measures detection rate, not false alarms.
+
+Benign data comes from seven Nextron lab recordings and attacks from other labs,
+so part of the separation can reflect the lab setup. Benign recall on an unseen
+host is the main weakness.
