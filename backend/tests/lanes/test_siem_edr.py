@@ -199,3 +199,23 @@ def test_training_discards_conflicting_truth_and_exact_window_repeats():
     assert unique_training_windows(
         frame, ["entity_value", "window_start"]
     ).tolist() == [False, False, True, False, True]
+
+
+def test_detector_removes_duplicate_and_training_windows():
+    from app.lanes.siem_edr.detect import clean, coarse, without_overlap
+    from app.lanes.siem_edr.features import FEATURE_COLUMNS
+
+    frame = pd.DataFrame(0.0, index=range(5), columns=FEATURE_COLUMNS)
+    frame["event_count"] = [1, 1, 100, 103, 900]
+    frame["entity_value"] = list("abcde")
+    frame["window_start"] = "2026-01-01T00:00:00Z"
+    frame["family"] = ["BENIGN", "BENIGN", "BENIGN", "Persistence", "Persistence"]
+    rows = clean(frame)
+    assert rows.entity_value.tolist() == ["a", "c", "d", "e"]
+    assert rows.attack.tolist() == [0, 0, 1, 1]
+    # Nearby volumes share a bucket; the order of magnitude is kept.
+    counts = coarse(rows).event_count
+    assert counts[1] == counts[2] < counts[3]
+    unseen = rows.assign(entity_value=["x", "c", "y", "z"])
+    unseen["event_count"] = [1, 7, 8, 9]
+    assert without_overlap(unseen, rows).entity_value.tolist() == ["y", "z"]

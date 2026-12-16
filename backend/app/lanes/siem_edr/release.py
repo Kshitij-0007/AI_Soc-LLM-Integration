@@ -227,6 +227,23 @@ def print_report(report):
         "Macro avg", [sum(r[k] for r in present) / len(present) for k in fields], total
     )
     line("Weighted avg", weighted, total)
+    print_confusion_matrix(scores)
+
+
+def print_confusion_matrix(scores):
+    order = scores["confusion_matrix_class_order"]
+    short = {
+        "BENIGN": "Benign",
+        "Credential Access": "CredAcc",
+        "Defense Evasion": "DefEva",
+        "Lateral Movement": "LatMov",
+        "Persistence": "Persist",
+    }
+    heads = [short.get(name, name[:8]) for name in order]
+    print("\nConfusion matrix (rows = actual, columns = predicted)")
+    print(f"{'':20}" + "".join(f"{h:>9}" for h in heads) + f"{'Total':>9}")
+    for name, row in zip(order, scores["confusion_matrix"]):
+        print(f"{name:20}" + "".join(f"{v:9d}" for v in row) + f"{sum(row):9d}")
 
 
 if __name__ == "__main__":
@@ -236,7 +253,7 @@ if __name__ == "__main__":
     cli.add_argument(
         "--prior", type=Path, help="Exclude windows from a previous field test"
     )
-    cli.add_argument("--show", choices=["release", "independent", "benchmark", "field"])
+    cli.add_argument("--show", choices=["release", "independent", "benchmark", "field", "web"])
     for name in ("data", "training", "development"):
         cli.add_argument("--" + name, type=Path)
     args = cli.parse_args()
