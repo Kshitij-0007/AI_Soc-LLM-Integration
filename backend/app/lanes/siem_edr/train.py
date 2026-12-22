@@ -17,6 +17,7 @@ from app.core.resources import xgb_threads
 from app.core.taxonomy import load_taxonomy_yaml
 from app.core.training import BASE_PARAMS, train_and_save
 from app.core.validator import validate
+from app.lanes.siem_edr.context import normalize_context
 from app.lanes.siem_edr.features import FEATURE_SET_VERSION, build_features
 from app.lanes.siem_edr.parser import parse
 
@@ -42,7 +43,7 @@ def feature_batches(capture, spec, *, shard_bytes=48 * 1024 * 1024):
     with tempfile.TemporaryDirectory() as scratch:
         directory = Path(scratch)
         for part in pd.read_csv(capture, dtype=str, chunksize=50_000):
-            frame = validated_capture(part, capture, spec)
+            frame = validated_capture(normalize_context(part), capture, spec)
             keys = pd.DataFrame(
                 {
                     "host": frame.host_name.astype("string").str.strip().str.casefold(),

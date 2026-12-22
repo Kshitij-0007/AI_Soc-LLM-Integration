@@ -4,9 +4,17 @@ import pandas as pd
 
 from app.core.contracts import FeatureFrame
 from app.core.lane_spec import LaneSpec
+from app.lanes.siem_edr.activity import (
+    ACTIVITY_COLUMNS,
+    FAMILY_COLUMNS,
+    activity_features,
+    family_features,
+)
+from app.lanes.siem_edr.context import CONTEXT_COLUMNS, context_counts
 
-FEATURE_SET_VERSION = "3"
-COMPATIBLE_FEATURE_SETS = ("1", "2", FEATURE_SET_VERSION)
+CONTEXT_FEATURE_SET = "5"
+FEATURE_SET_VERSION = "6"
+COMPATIBLE_FEATURE_SETS = ("1", "2", "3", "4", CONTEXT_FEATURE_SET, FEATURE_SET_VERSION)
 # Windows event IDs are scoped to a channel. Security IDs below are also
 # accepted on normalized security exports that omit the channel.
 SECURITY = {
@@ -78,7 +86,7 @@ LOGON_RATES = (
     "share_access",
     "network_logon",
 )
-FEATURE_COLUMNS = [
+CONTEXT_SCHEMA = [
     "event_count",
     "distinct_event_ids",
     "active_seconds",
@@ -94,7 +102,10 @@ FEATURE_COLUMNS = [
     "dominant_id_share",
     *(name + "_per_process" for name in PROCESS_RATES),
     *(name + "_per_logon" for name in LOGON_RATES),
+    *ACTIVITY_COLUMNS,
+    *CONTEXT_COLUMNS,
 ]
+FEATURE_COLUMNS = [*CONTEXT_SCHEMA, *FAMILY_COLUMNS]
 
 
 def _add_activity_rates(
@@ -183,6 +194,9 @@ def build_features(df: pd.DataFrame, spec: LaneSpec) -> FeatureFrame:
         groups.timestamp.max() - groups.timestamp.min()
     ).dt.total_seconds()
     _add_activity_rates(X, events, channel)
+    X = X.join(activity_features(events, channel), validate="one_to_one")
+    X = X.join(context_counts(events, df, X.index), validate="one_to_one")
+    X = X.join(family_features(X), validate="one_to_one")
     meta = X.index.to_frame(index=False).rename(
         columns={"host": "entity_value", "window": "window_start"}
     )
