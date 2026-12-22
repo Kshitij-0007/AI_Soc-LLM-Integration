@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from app.lanes.siem_edr.context import normalize_context
+
 
 def parse(path: Path, fmt: str = "csv") -> pd.DataFrame:
     if fmt == "csv":
@@ -25,5 +27,26 @@ def parse(path: Path, fmt: str = "csv") -> pd.DataFrame:
     else:
         raise ValueError(f"Unsupported SIEM format: {fmt}")
     frame.columns = frame.columns.str.strip()
+    frame = normalize_context(frame)
     frame.attrs["source_format"] = f"windows_events_{fmt}"
     return frame
+
+
+def recording_hashes(path: Path) -> set[str]:
+    """Retain every original digest even when several logs share one host window."""
+    result = set()
+    paths = path.glob("*.csv") if path.is_dir() else (path,)
+    for capture in paths:
+        if capture.suffix.lower() != ".csv":
+            continue
+        if "recording" not in pd.read_csv(capture, nrows=0).columns:
+            continue
+        with pd.read_csv(
+            capture, usecols=["recording"], chunksize=100_000, dtype=str
+        ) as rows:
+            for chunk in rows:
+                hashes = chunk.recording.str.lower()
+                if not hashes.str.fullmatch("[0-9a-f]{64}", na=False).all():
+                    raise ValueError("Invalid SIEM recording digest")
+                result.update(hashes.unique())
+    return result
