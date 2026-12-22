@@ -1,78 +1,645 @@
-from __future__ import annotations
+"""One behavioral observation per principal per fixed UTC quarter hour."""
 
-from dataclasses import dataclass
-from typing import Optional
-
+import numpy as np
 import pandas as pd
 
 from app.core.contracts import FeatureFrame
+from app.core.lane_spec import LaneSpec
+
+FEATURE_SET_VERSION = "cloud-3"
+COMPACT_FEATURE_SET = "cloud-4"
+PAIRED_FEATURE_SET = "cloud-5"
+INVENTORY_FEATURE_SET = "cloud-6"
+COMPATIBLE_FEATURE_SETS = (
+    "cloud-1",
+    "cloud-2",
+    FEATURE_SET_VERSION,
+    COMPACT_FEATURE_SET,
+    PAIRED_FEATURE_SET,
+    INVENTORY_FEATURE_SET,
+)
+WINDOW = "15min"
+HISTORY = "6h"
+MIN_INVENTORY_WINDOWS = 3
+MIN_INVENTORY_QUERIES = 12
+# A sustained four operations/minute over a quarter hour exceeds both
+# read and write volumes of the benign training windows.
+BULK_OBJECT_COUNT = 60
+# A write-heavy batch can contain incidental reads during a mutation.
+WRITE_DOMINANCE = 0.75
+KEYS = ["principal_name", "window_start"]
+
+# Prefix matching also covers versioned Lambda API names.
+ACTIONS = {
+    "enumeration": ("list", "describe", "getcalleridentity", "headbucket"),
+    "object_read": ("getobject", "selectobjectcontent"),
+    "object_change": ("putobject", "copyobject", "deleteobject", "completemultipart"),
+    "recovery_change": (
+        "putbucketversioning",
+        "disablekey",
+        "schedulekeydeletion",
+        "deleteknowledgebase",
+        "deletebucket",
+        "deletesnapshot",
+    ),
+    "object_copy": ("copyobject",),
+    "resource_share": (
+        "modifyimageattribute",
+        "modifysnapshotattribute",
+        "modifydbsnapshotattribute",
+        "associateresourceshare",
+    ),
+    "identity_change": (
+        "createaccesskey",
+        "createloginprofile",
+        "updateloginprofile",
+        "createuser",
+        "createrole",
+        "attachuserpolicy",
+        "attachrolepolicy",
+        "putuserpolicy",
+        "putrolepolicy",
+        "updateassumerolepolicy",
+        "createtrustanchor",
+        "createprofile",
+        "getfederationtoken",
+    ),
+    "function_change": ("updatefunction", "addpermission"),
+    "session": ("assumerole", "consolelogin", "getsessiontoken"),
+}
+COUNTS = (*ACTIONS, "errors", "denied", "service_identity", "iam_user")
+DISTINCT = ("action", "service", "region", "src_ip")
+LEGACY_COLUMNS = [
+    "event_count",
+    "span_seconds",
+    "peak_per_minute",
+    "data_transfer",
+    "storage_changes",
+    *(f"unique_{col}" for col in DISTINCT),
+    *COUNTS,
+    *(f"{col}_ratio" for col in COUNTS),
+]
+BEHAVIOR_COLUMNS = [
+    "access_changes",
+    "transfer_activity",
+    "bulk_reads",
+    "bulk_mutations",
+    "disruptive_changes",
+    "enumeration_denials",
+    "enumeration_breadth",
+    "peak_per_second",
+    "operation_diversity",
+    "mutation_share",
+]
+HISTORY_COLUMNS = [
+    "resource_queries",
+    "prior_queries",
+    "inventory_sweep",
+    "sensitive_activity",
+    "prior_event_count",
+    "prior_denied",
+    "prior_object_reads",
+    "prior_object_changes",
+]
+CONTEXT_COLUMNS = [
+    "access_without_cleanup",
+    "destructive_activity",
+    "focused_inventory",
+    "sensitive_operation",
+]
+STANDARD_COLUMNS = [*LEGACY_COLUMNS, *BEHAVIOR_COLUMNS, *HISTORY_COLUMNS]
+# Keep legacy columns available for existing artifacts. Only these inputs
+# are fitted by the compact model, in the order stored in the manifest.
+ACTIVITY_COLUMNS = [
+    "unique_action",
+    "peak_per_minute",
+    "enumeration_breadth",
+    "enumeration_ratio",
+    "resource_queries",
+    "prior_queries",
+    "prior_event_count",
+    "prior_object_changes",
+    "prior_object_reads",
+    "prior_denied",
+    "unique_region",
+    "unique_src_ip",
+    "operation_diversity",
+    "errors_ratio",
+    "denied",
+    "errors",
+    "iam_user",
+    "service_identity",
+    "unique_service",
+    "span_seconds",
+    "session",
+    "event_count",
+    "mutation_share",
+]
+COMPACT_COLUMNS = [
+    *ACTIVITY_COLUMNS,
+    "access_without_cleanup",
+    "destructive_activity",
+    "transfer_activity",
+    "focused_inventory",
+    "sensitive_operation",
+]
+
+CONTEXT_ACTIONS = {
+    "account_update": (
+        "createvirtualmfadevice",
+        "enablemfadevice",
+        "createaccesskey",
+        "createloginprofile",
+        "updateloginprofile",
+        "createuser",
+        "updateassumerolepolicy",
+        "addusertogroup",
+        "createpolicyversion",
+        "setdefaultpolicyversion",
+        "updateaccountpasswordpolicy",
+        "getfederationtoken",
+        "modifyinstanceattribute",
+        "updatefunction",
+        "createfunction",
+        "putbucketnotification",
+        "addpermission",
+    ),
+    "cleanup": (
+        "deleteuser",
+        "deletefunction",
+        "deleterole",
+        "detachrolepolicy",
+        "detachuserpolicy",
+        "deregisterimage",
+    ),
+    "destructive": (
+        "disablekey",
+        "schedulekeydeletion",
+        "deleteknowledgebase",
+        "deletevolume",
+        "detachvolume",
+        "deleteobjects",
+        "deletesnapshot",
+        "putbucketversioning",
+        "copyobject",
+    ),
+    "policy_read": (
+        "getaccountpasswordpolicy",
+        "getaccountauthorizationdetails",
+        "getpolic",
+        "listaccesskeys",
+        "listroles",
+        "listusers",
+        "listgroups",
+        "listpolic",
+        "listmfadevices",
+        "getloginprofile",
+    ),
+}
+
+# Exact matches keep operations such as DeleteBucketPolicy and CreateKeyPair
+# separate from resource deletion and encryption-key changes.
+LIFECYCLE_ACTIONS = {
+    "bucket_setup": ("createbucket",),
+    "bucket_removal": ("deletebucket",),
+    "user_setup": ("createuser",),
+    "user_removal": ("deleteuser",),
+    "account_grants": ("attachuserpolicy", "putuserpolicy", "addusertogroup"),
+    "key_change": (
+        "createkey",
+        "schedulekeydeletion",
+        "putbucketencryption",
+        "disablekey",
+    ),
+    "function_setup": ("createfunction", "deletefunction"),
+    "function_grants": ("addpermission",),
+    "schedule_change": ("putrule", "puttargets", "createschedule"),
+    "image_change": ("createimage", "registerimage", "deregisterimage"),
+    "volume_change": ("deletevolume", "detachvolume"),
+    "versioning_check": ("getbucketversioning",),
+    "versioning_change": ("putbucketversioning",),
+    "notification_change": (
+        "putbucketnotification",
+        "putbucketnotificationconfiguration",
+    ),
+    "queue_setup": ("createqueue", "deletequeue"),
+}
+LIFECYCLE_COLUMNS = list(LIFECYCLE_ACTIONS)
+ACTION_CATEGORY = {
+    name: category for category, names in LIFECYCLE_ACTIONS.items() for name in names
+}
+SECURITY_READS = {
+    "getbucketpolicy",
+    "getbucketpolicystatus",
+    "getbucketacl",
+    "getbucketcors",
+    "getbucketlogging",
+    "getbucketencryption",
+    "getbucketversioning",
+    "getpublicaccessblock",
+    "getaccountpasswordpolicy",
+    "getaccountauthorizationdetails",
+    "getpolicy",
+    "getpolicyversion",
+    "getrolepolicy",
+    "listaccesskeys",
+    "getloginprofile",
+}
+CHANGE_COLUMNS = [
+    "identity_ops",
+    "storage_disruption",
+    "security_sweep",
+    "sensitive_change",
+]
+PAIRED_COLUMNS = [
+    *ACTIVITY_COLUMNS,
+    "identity_ops",
+    "storage_disruption",
+    "transfer_activity",
+    "security_sweep",
+    "sensitive_change",
+    *LIFECYCLE_COLUMNS,
+]
+INVENTORY_COLUMNS = ["storage_inventory", "read_only_inventory"]
+STORAGE_QUERIES = {
+    "listobjects",
+    "listobjectsv2",
+    "listobjectversions",
+    "listbuckets",
+    "headbucket",
+    "getbucketlocation",
+    "getbucketpolicy",
+    "getbucketacl",
+}
+FEATURE_COLUMNS = [
+    *STANDARD_COLUMNS,
+    *CONTEXT_COLUMNS,
+    *LIFECYCLE_COLUMNS,
+    *CHANGE_COLUMNS,
+    *INVENTORY_COLUMNS,
+]
+
+# Resource inventories are distinct from routine health/status polling.
+RESOURCE_QUERIES = {
+    "listusers",
+    "listroles",
+    "listaccesskeys",
+    "listgroups",
+    "listobjects",
+    "listobjectsv2",
+    "listobjectversions",
+    "listbuckets",
+    "listsecrets",
+    "listkeys",
+    "listaccounts",
+    "getaccountauthorizationdetails",
+    "describeinstanceattribute",
+    "describesnapshots",
+    "describeinstances",
+    "getaccountpasswordpolicy",
+}
 
 
-@dataclass
-class FeatureFrame:
-    X: pd.DataFrame  # numeric only, one row per unit of analysis
-    meta: pd.DataFrame  # same index: entity_type, entity_value, ip, target_value,
-        # window_start, window_end, event_count
-    y: Optional[pd.Series] = None  # native labels, only when label column exists
+def _text(values: pd.Series) -> pd.Series:
+    clean = values.astype("string").str.strip()
+    return clean.mask(clean.str.lower().isin(["", "unknown", "null", "none", "-"]))
+
+
+def prepare_events(df: pd.DataFrame) -> pd.DataFrame:
+    if df.empty:
+        raise ValueError("Empty cloud audit capture")
+    # Only untyped JSON columns can still contain nested objects. Avoid a
+    # Python callback on every field of a typed CSV.
+    if any(
+        values.map(lambda v: isinstance(v, (dict, list))).any()
+        for _, values in df.items()
+        if pd.api.types.is_object_dtype(values.dtype)
+    ):
+        raise ValueError("Cloud audit fields must contain scalar values")
+    data = df.reset_index(drop=True).copy()
+    for name in (
+        "principal_name",
+        *DISTINCT,
+        "error_code",
+        "identity_type",
+        "event_id",
+    ):
+        data[name] = _text(data[name])
+    data["timestamp"] = pd.to_datetime(
+        data.timestamp, format="mixed", utc=True, errors="coerce"
+    )
+    invalid = data[["principal_name", "action", "timestamp"]].isna().any(axis=1)
+    if invalid.any():
+        raise ValueError(
+            f"Invalid timestamp, principal or action in {invalid.sum()} rows"
+        )
+    data["window_start"] = data.timestamp.dt.floor(WINDOW)
+    data["action"] = data.action.str.casefold()
+    return data.sort_values("timestamp", kind="stable")
+
+
+def _lifecycle_counts(data: pd.DataFrame, windows: pd.Index) -> pd.DataFrame:
+    # Normalize version suffixes once per distinct API name. Avoid allocating
+    # one full event-length boolean column for every lifecycle operation.
+    actions = pd.Index(data.action.unique())
+    names = actions.str.replace(r"\d{8}(?:v\d+)?$", "", regex=True)
+    categories = data.action.map(
+        dict(zip(actions, names.map(ACTION_CATEGORY), strict=True))
+    )
+    valid = categories.notna() & data.error_code.isna()
+    if not valid.any():
+        return pd.DataFrame(0, index=windows, columns=LIFECYCLE_COLUMNS)
+    counts = data.loc[valid, KEYS].groupby([*KEYS, categories[valid]]).size()
+    return (
+        counts.unstack(fill_value=0)
+        .reindex(index=windows, columns=LIFECYCLE_COLUMNS, fill_value=0)
+        .rename_axis(columns=None)
+    )
+
+
+def _behavior(
+    data: pd.DataFrame, features: pd.DataFrame, flags: dict[str, pd.Series]
+) -> pd.DataFrame:
+    """Group related API operations, separating failed attempts from changes."""
+    action = data.action
+    success = data.error_code.isna()
+    enumerating = flags["enumeration"]
+    changes = (
+        action.isin(
+            {
+                "createpolicyversion",
+                "setdefaultpolicyversion",
+                "addusertogroup",
+                "updatesamlprovider",
+                "createopenidconnectprovider",
+                "enablemfadevice",
+            }
+        )
+        | flags["identity_change"]
+        | flags["function_change"]
+    )
+    share = (
+        flags["resource_share"]
+        | action.eq("putbucketreplication")
+        | (action.eq("createtask") & data.service.eq("datasync.amazonaws.com"))
+    )
+    reads = action.isin(
+        {"getobject", "selectobjectcontent", "getlogevents", "filterlogevents"}
+    )
+    mutations = action.isin(
+        {
+            "putobject",
+            "copyobject",
+            "deleteobject",
+            "deleteobjects",
+            "completemultipartupload",
+        }
+    )
+    disruption = action.isin(ACTIONS["recovery_change"] + ("copyobject",))
+    groups = data.assign(
+        access=success & changes,
+        share=success & share,
+        reads=success & reads,
+        mutations=success & mutations,
+        disruption=success & disruption,
+        inventory=action.where(enumerating),
+        refused=enumerating & flags["denied"],
+        failed_checks=action.isin(SECURITY_READS)
+        & (flags["denied"] | data.error_code.str.startswith("NoSuch", na=False)),
+        **{
+            key: action.str.startswith(prefixes)
+            for key, prefixes in CONTEXT_ACTIONS.items()
+        },
+    ).groupby(KEYS)
+    totals = groups[
+        [
+            "access",
+            "share",
+            "reads",
+            "mutations",
+            "disruption",
+            "refused",
+            "failed_checks",
+            *CONTEXT_ACTIONS,
+        ]
+    ].sum()
+    result = _lifecycle_counts(data, features.index)
+    result["access_changes"] = totals.access
+    result["bulk_reads"] = totals.reads.ge(BULK_OBJECT_COUNT)
+    result["bulk_mutations"] = totals.mutations.ge(BULK_OBJECT_COUNT)
+    result["mutation_share"] = totals.mutations / (
+        totals.mutations + totals.reads
+    ).clip(lower=1)
+    result["transfer_activity"] = totals.share.gt(0) | (
+        result.bulk_reads & result.mutation_share.lt(WRITE_DOMINANCE)
+    )
+    result["disruptive_changes"] = totals.disruption.gt(0) | (
+        result.bulk_mutations & ~result.transfer_activity
+    )
+    result["enumeration_denials"] = totals.refused
+    result["enumeration_breadth"] = groups.inventory.nunique()
+    result["peak_per_second"] = (
+        data.groupby([*KEYS, data.timestamp.dt.floor("s")])
+        .size()
+        .groupby(level=[0, 1])
+        .max()
+    )
+    result["operation_diversity"] = features.unique_action / features.event_count
+    # Include attempts as evidence, while keeping the separate error counts.
+    result["access_without_cleanup"] = (
+        totals.account_update.gt(0) | totals.access.gt(0)
+    ) & totals.cleanup.eq(0)
+    result["destructive_activity"] = totals.destructive.gt(0) | (
+        result.bulk_mutations & result.mutation_share.ge(WRITE_DOMINANCE)
+    )
+    result["policy_read"] = totals.policy_read.gt(0)
+    result["failed_checks"] = totals.failed_checks
+    return result
+
+
+def _change_context(current: pd.DataFrame) -> pd.DataFrame:
+    """Combine related signals without assigning a class or overriding the booster."""
+    context = pd.DataFrame(index=current.index)
+    context["identity_ops"] = (
+        current.access_without_cleanup
+        | current.function_grants.gt(0)
+        | current.schedule_change.gt(0)
+        | current.image_change.gt(0)
+    )
+    context["storage_disruption"] = (
+        current.destructive_activity
+        | current.volume_change.gt(0)
+        | current.key_change.gt(0)
+    )
+    context["security_sweep"] = current.focused_inventory | current.failed_checks.ge(2)
+    context["sensitive_change"] = context.any(axis=1) | current.transfer_activity
+    return context
+
+
+def _previous_totals(counts: pd.DataFrame) -> pd.DataFrame:
+    """Sum [window_start - HISTORY, window_start) for sorted principal windows."""
+    # Prefix differences avoid creating a separate rolling object per principal.
+    # Searching both fields together also bounds every interval to one identity.
+    index = counts.index
+    if not index.is_monotonic_increasing or not index.is_unique:
+        raise ValueError("History needs sorted, unique principal windows")
+    times = index.get_level_values("window_start").to_numpy(dtype="datetime64[s]")
+    keys = np.rec.fromarrays([index.codes[0], times], names=["principal", "start"])
+    lower = keys.copy()
+    lower.start -= pd.Timedelta(HISTORY).to_timedelta64().astype("timedelta64[s]")
+    first = keys.searchsorted(lower)
+    prefix = np.zeros((len(counts) + 1, len(counts.columns)), dtype=np.int64)
+    np.cumsum(counts.to_numpy(dtype=np.int64), axis=0, out=prefix[1:])
+    return pd.DataFrame(
+        prefix[:-1] - prefix[first], index=index, columns=counts.columns
+    )
+
+
+def _history(
+    data: pd.DataFrame, features: pd.DataFrame, *, isolated: bool
+) -> pd.DataFrame:
+    """Use only earlier completed windows for this principal in this file."""
+    queries = (
+        data.action.isin(RESOURCE_QUERIES).groupby([data[name] for name in KEYS]).sum()
+    )
+    counts = pd.DataFrame(
+        {
+            "prior_queries": queries,
+            "query_windows": queries.gt(0),
+            "prior_event_count": features.event_count,
+            "prior_denied": features.denied,
+            "prior_object_reads": features.object_read,
+            "prior_object_changes": features.object_change,
+        }
+    )
+    prior = counts.astype("int64") * 0 if isolated else _previous_totals(counts)
+    recurring = (
+        queries.eq(features.event_count)
+        & prior.query_windows.ge(MIN_INVENTORY_WINDOWS)
+        & prior.prior_queries.ge(MIN_INVENTORY_QUERIES)
+    )
+    broad = (
+        queries.ge(2)
+        & features.enumeration_breadth.ge(2)
+        & features.enumeration_ratio.eq(1)
+    )
+    refused = features.denied.ge(2) & (
+        features.enumeration.gt(0) | features.session.gt(0)
+    )
+    prior["resource_queries"] = queries
+    storage = data.action.isin(STORAGE_QUERIES).groupby([data[k] for k in KEYS]).all()
+    prior["storage_inventory"] = storage
+    prior["read_only_inventory"] = features.enumeration.eq(features.event_count) & (
+        queries.gt(0) | storage
+    )
+    prior["inventory_sweep"] = recurring | broad | refused
+    prior["sensitive_activity"] = (
+        prior.inventory_sweep
+        | features.disruptive_changes.gt(0)
+        | features.transfer_activity.gt(0)
+        | features.access_changes.gt(0)
+    )
+    prior["focused_inventory"] = prior.inventory_sweep & (
+        queries.eq(features.event_count)
+        | (features.policy_read & queries.ge(2))
+        | (features.denied_ratio.gt(0.5) & features.denied.ge(2))
+    )
+    prior["sensitive_operation"] = (
+        prior.focused_inventory
+        | features.destructive_activity
+        | features.transfer_activity
+        | features.access_without_cleanup
+    )
+    return prior.drop(columns="query_windows")
+
+
+def _measure(data: pd.DataFrame, *, isolated: bool) -> pd.DataFrame:
+    flags = {key: data.action.str.startswith(names) for key, names in ACTIONS.items()}
+    flags.update(
+        errors=data.error_code.notna(),
+        denied=data.error_code.str.contains(
+            "denied|unauthorized", case=False, na=False
+        ),
+        service_identity=data.identity_type.isin(["AWSService", "AssumedRole"]),
+        iam_user=data.identity_type.eq("IAMUser").fillna(False),
+    )
+    groups = data.assign(**flags).groupby(KEYS)
+    count = groups.size()
+    features = groups[list(COUNTS)].sum()
+    features["event_count"] = count
+    features["span_seconds"] = (
+        groups.timestamp.max() - groups.timestamp.min()
+    ).dt.total_seconds()
+    features["peak_per_minute"] = (
+        data.groupby([*KEYS, data.timestamp.dt.floor("min")])
+        .size()
+        .groupby(level=[0, 1])
+        .max()
+    )
+    features = features.join(groups[list(DISTINCT)].nunique().add_prefix("unique_"))
+    features["data_transfer"] = features.resource_share + features.object_read.where(
+        features.object_read >= BULK_OBJECT_COUNT, 0
+    )
+    features["storage_changes"] = (
+        features.recovery_change
+        + features.object_copy
+        + features.object_change.where(features.object_change >= BULK_OBJECT_COUNT, 0)
+    )
+    ratios = features[list(COUNTS)].div(count, axis=0).add_suffix("_ratio")
+    current = features.join(ratios).join(_behavior(data, features, flags))
+    current = current.join(_history(data, current, isolated=isolated))
+    return current.join(_change_context(current))[FEATURE_COLUMNS].astype("float32")
+
+
+def _labels(data: pd.DataFrame, column: str) -> pd.Series | None:
+    if column not in data:
+        return None
+    labels = _text(data[column])
+    if labels.isna().all():
+        return None
+    # Benign background cannot outvote an attack. Break equal counts by name.
+    counts = (
+        data.assign(truth=labels)
+        .groupby([*KEYS, "truth"])
+        .size()
+        .rename("n")
+        .reset_index()
+    )
+    counts.loc[counts.truth.eq("BENIGN"), "n"] = 0
+    truth = (
+        counts.sort_values(["n", "truth"], ascending=[False, True])
+        .drop_duplicates(KEYS)
+        .set_index(KEYS)
+        .truth
+    )
+    complete = labels.notna().groupby([data[k] for k in KEYS]).all()
+    return truth.reindex(complete.index).where(complete).reset_index(drop=True)
 
 
 def build_features(df: pd.DataFrame, spec: LaneSpec) -> FeatureFrame:
-    """Build feature matrix and metadata from raw DataFrame.
+    data = prepare_events(df)
+    if data.event_id.dropna().duplicated().any():
+        raise ValueError("Repeated event ID in cloud capture")
+    return window_features(data, spec)
 
-    Same function for training and scoring. No label-dependent logic.
-    """
-    # Select numeric features, drop identifiers and timestamp
-    drop_cols = ["timestamp", "principal_name", "user_name"]
-    features = [c for c in df.columns if c not in drop_cols]
 
-    # Keep only numeric columns
-    numeric_df = df[features].apply(pd.to_numeric, errors="coerce")
-
-    # Impute missing values with median
-    for col in numeric_df.columns:
-        numeric_df[col] = numeric_df[col].fillna(numeric_df[col].median())
-
-    # Remove any remaining NaN rows
-    numeric_df = numeric_df.dropna(how="all")
-
-    # Build metadata
-    entity_field = spec.entity.get("field", "unknown")
-    entity_value = (
-        df[entity_field].mode()[0] if entity_field in df.columns else "unknown"
+def window_features(
+    data: pd.DataFrame, spec: LaneSpec, *, isolated: bool = False
+) -> FeatureFrame:
+    """Aggregate normalized events in the same order for training and scoring."""
+    features = _measure(data, isolated=isolated)
+    groups = data.groupby(KEYS)
+    meta = (
+        groups[["src_ip", "service"]]
+        .first()
+        .rename(columns={"src_ip": "ip", "service": "target_value"})
     )
-
-    ip_column = spec.ip_field or "unknown"
-    ip_value = df[ip_column].mode()[0] if ip_column in df.columns else "unknown"
-
-    # Window info - for principal_window_15m
-    if "timestamp" in df.columns:
-        ts = pd.to_numeric(df["timestamp"], errors="coerce")
-        window_start = ts.min()
-        window_end = ts.max()
-    else:
-        window_start = None
-        window_end = None
-
-    meta_data = pd.DataFrame(
-        {
-            "entity_type": [entity_field],
-            "entity_value": [entity_value],
-            "ip": [ip_value],
-            "target_value": ["unknown"],
-            "window_start": [window_start],
-            "window_end": [window_end],
-            "event_count": [len(df)],
-        }
+    meta["event_count"] = groups.size()
+    # Ambiguous IPs must not corroborate an unrelated event in another lane.
+    meta["ip"] = meta.ip.where(features.unique_src_ip.eq(1))
+    meta = meta.reset_index().rename(columns={"principal_name": "entity_value"})
+    meta["entity_type"] = spec.entity["type"]
+    meta["window_end"] = meta.window_start + pd.Timedelta(WINDOW)
+    return FeatureFrame(
+        X=features.reset_index(drop=True), meta=meta, y=_labels(data, spec.label_column)
     )
-
-    # Labels if available
-    y: Optional[pd.Series] = None
-    if spec.label_column and spec.label_column in df.columns:
-        y = df[spec.label_column]
-        try:
-            y = pd.factorize(y)[0]
-        except Exception:
-            y = None
-
-    X = numeric_df.reset_index(drop=True)
-    return FeatureFrame(X=X, meta=meta_data, y=y)

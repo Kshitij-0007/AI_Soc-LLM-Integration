@@ -1,7 +1,8 @@
 lane_id: cloud_entity
 display_name: Cloud Entity logs
-version: "1"
-formats: [csv, jsonl]
+version: "2"
+formats: [csv, jsonl, json]
+source_formats: [AWS CloudTrail, normalized cloud audit events]
 unit_of_analysis: principal_window_15m
 entity: {type: principal, field: principal_name}
 ip_field: src_ip
@@ -13,9 +14,14 @@ behavior:
   on_unknown_columns: ignore
 columns:
   required:
-    - {name: timestamp, type: datetime}
-    - {name: principal_name, type: string}
-    - {name: event_id, type: int}
+    - {name: timestamp, type: datetime, aliases: [eventTime, Event time, event_time]}
+    - {name: principal_name, type: string, aliases: [principal, principalId, Username, userIdentity.arn]}
+    - {name: action, type: string, aliases: [eventName, Event name, event_name, operation]}
   optional:
-    - {name: user_name, type: string, default: "unknown"}
-    - {name: src_ip, type: string, default: null, aliases: [ip, source_ip]}
+    - {name: event_id, type: string, aliases: [eventID, Event ID]}
+    - {name: service, type: string, aliases: [eventSource, Event source, event_source]}
+    - {name: region, type: string, aliases: [awsRegion, AWS region]}
+    - {name: src_ip, type: string, aliases: [ip, source_ip, sourceIPAddress, Source IP address]}
+    - {name: error_code, type: string, aliases: [errorCode, Error code]}
+    - {name: identity_type, type: string, aliases: [userIdentity.type]}
+    - {name: label, type: string, default: "", aliases: [class]}

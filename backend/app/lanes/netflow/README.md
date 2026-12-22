@@ -1,5 +1,30 @@
 # NetFlow lane
 
+## Offline family-diverse-v1 review
+
+The 50,000 per-class cap retained 226,343 training flows. Three grouped
+folds were used. The same five public evaluation files as the previous
+benchmark yielded 45,326 supported flows. Accuracy reached 86.45%,
+macro-F1 68.87% and correct attack family 9,100/14,851. Binary detection
+was 62.08% with 1.28% false alarms. Keep this candidate offline.
+
+| Family | Precision | Recall | Support |
+|---|---:|---:|---:|
+| Bot | 0% | 0% | 1 |
+| Brute Force | unavailable | unavailable | 0 |
+| DDoS | 97.32% | 26.26% | 7,337 |
+| DoS | 92.84% | 84.32% | 1,307 |
+| PortScan | 93.32% | 97.13% | 3,797 |
+| Web Attack | 95.90% | 98.92% | 2,409 |
+
+Reproduce from `backend` using the prepared public-100k captures and
+an unused version. These captures have already informed model selection.
+
+```powershell
+$captures = "data/raw/netflow/real/public-100k"
+python -m app.lanes.netflow.train --data "$captures/train" "$captures/train-2018" "$captures/iot-train" --test-data "$captures/test" "$captures/final" "$captures/iot-test" --version family-diverse-v1 --max-per-class 50000 --no-augment --cv-folds 3 --data-source "Public 100k capture split, training and test inventory in public-100k/sources.json"
+```
+
 One prediction per network flow. Owner: King.
 
 ## Accepted inputs
