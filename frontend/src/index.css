@@ -1,0 +1,70 @@
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;650;700;750;800&display=swap');
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Inter', sans-serif;
+  --font-mono: 'IBM Plex Mono', monospace;
+  --color-ink: #0f172a;
+  --color-navy: #0f2d52;
+  --color-muted: #526279;
+  --color-edge: #e2e8f0;
+  --color-canvas: #f7f9fc;
+  --color-brand: #2563eb;
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  body {
+    @apply bg-canvas font-sans text-ink text-sm;
+  }
+  button:not(:disabled),
+  select,
+  summary {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+  ::selection {
+    background: #dbeafe;
+    color: #1e3a8a;
+  }
+  @media print {
+    body {
+      background: white;
+    }
+    body * {
+      visibility: hidden;
+    }
+    #report-preview,
+    #report-preview * {
+      visibility: visible;
+    }
+    #report-preview {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      border: 0;
+      box-shadow: none;
+    }
+  }
+
+  :where(a, button, input, select, textarea, summary, [role='button'], [role='tab']):focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      scroll-behavior: auto !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}

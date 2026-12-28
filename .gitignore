@@ -11,6 +11,10 @@ __pycache__/
 /outputs/**
 /node_modules/
 /frontend/dist/
+/frontend/node_modules/
+/frontend/.env.local
+/frontend/.env.*.local
+/backend/website/target/
 # Large public datasets and IDE files
 /data/raw/*/real/
 .idea/

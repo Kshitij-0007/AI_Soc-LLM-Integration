@@ -1,10 +1,67 @@
-# AI-SOC NetFlow service
+# AI-SOC
+
+## Website
+
+The Vite React client in `frontend/` uses JavaScript and JSX. It sends REST
+requests to the Spring Boot Maven service in `backend/website/`. Spring calls
+the Python FastAPI analysis service in `backend/`. Only FastAPI loads models
+and accesses the analysis database.
+
+This setup is for local use. Login, signup, bearer tokens and per-user
+authorization are pending. Keep the services on loopback. History shows
+submissions in the current tab until reload. The analysis database retains
+the original runs. Reports, AI recommendations and analyst feedback have
+unavailable states in the UI.
+
+Use JDK 21 or 25 with `JAVA_HOME` set, Node.js 24 with npm and a configured
+Python installation. Start each service in a separate terminal from the
+repository root. For a new Python installation, complete the setup below first.
+
+**1. Start FastAPI** on port 8000.
+
+```powershell
+cd backend
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+**2. Start the website API** on port 8081. The wrapper downloads Maven on
+first use. Use `sh mvnw` in place of `.\mvnw.cmd` on Linux.
+
+```powershell
+cd backend/website
+.\mvnw.cmd spring-boot:run
+```
+
+**3. Start React** and open [the dashboard](http://127.0.0.1:5173).
+
+```powershell
+cd frontend
+npm ci
+npm run dev
+```
+
+Check [service health](http://127.0.0.1:5173/api/health) through the
+entire chain. Choose **New Analysis**, add a file and select the matching
+model. The dropdown only offers enabled lanes with registered models.
+Results display up to 10,000 predictions per lane and identify capped views.
+
+Spring reads `FASTAPI_URL`, `WEBSITE_HOST`, `WEBSITE_PORT`, `MAX_UPLOAD_MB`
+and `WEBSITE_REQUEST_MB` from its environment. The upload defaults are
+200 MiB per file and 610 MiB per request. Align the per-file setting with
+FastAPI. If you move Spring, set `WEBSITE_API_URL` in
+`frontend/.env.local` and restart Vite. Vite proxies `/api` in development
+and preview. A static deployment needs the same route to Spring.
+
+Run `.\mvnw.cmd verify` in `backend/website` and `npm test` followed by
+`npm run build` in `frontend`. Automated tests do not require a database.
+
+## Python analysis service
 
 The Windows SIEM/EDR lane scores five-minute host windows. Its
 [lane guide](backend/app/lanes/siem_edr/README.md) covers input fields,
 training, measured performance, and offline scoring.
 
-The local API accepts NetFlow CSV and JSONL uploads and writes jobs, events and predictions to PostgreSQL. The Python service, its tests and training tools live in `backend/`. The `frontend/` directory is reserved for the web client. Use Python 3.11 or later. From the repository root, start with:
+The local API accepts NetFlow CSV and JSONL uploads and writes jobs, events and predictions to PostgreSQL. The Python service, its tests and training tools live in `backend/`. Use Python 3.11 or later. From the repository root, start with
 
 ```powershell
 cd backend
