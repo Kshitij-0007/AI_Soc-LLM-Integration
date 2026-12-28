@@ -310,7 +310,7 @@ def print_confusion_matrix(scores):
     heads = [short.get(name, name[:8]) for name in order]
     print("\nConfusion matrix (rows = actual, columns = predicted)")
     print(f"{'':20}" + "".join(f"{h:>9}" for h in heads) + f"{'Total':>9}")
-    for name, row in zip(order, scores["confusion_matrix"]):
+    for name, row in zip(order, scores["confusion_matrix"], strict=True):
         print(f"{name:20}" + "".join(f"{v:9d}" for v in row) + f"{sum(row):9d}")
 
 

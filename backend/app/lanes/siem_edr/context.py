@@ -4,6 +4,8 @@ from collections.abc import Mapping
 
 import pandas as pd
 
+from app.lanes.siem_edr.operations import summarize_process
+
 IMAGE_GROUPS = {
     "interpreter": {
         "cmd.exe",
@@ -61,6 +63,8 @@ FIELDS = (
     "DestinationPort",
     "SignatureStatus",
     "Signed",
+    "CommandLine",
+    "ProcessCommandLine",
     "Message",
 )
 _MESSAGE_FIELDS = {
@@ -69,6 +73,8 @@ _MESSAGE_FIELDS = {
     "parent process name": "ParentProcessName",
     "creator process name": "ParentProcessName",
     "destination port": "DestinationPort",
+    "process command line": "CommandLine",
+    "command line": "CommandLine",
     **{key.casefold(): key for key in FIELDS if key != "Message"},
 }
 _MAX_MESSAGE_CHARS = 32_768
@@ -104,8 +110,7 @@ def _text(data: Mapping, *keys: str) -> str:
     return ""
 
 
-def summarize(data: Mapping) -> str:
-    """Persist only predefined categories. Never copy input strings into the summary."""
+def _message_fields(data: Mapping) -> Mapping:
     message = data.get("Message")
     if isinstance(message, str) and message:
         data = dict(data)
@@ -114,6 +119,15 @@ def summarize(data: Mapping) -> str:
             key = _MESSAGE_FIELDS.get(field.strip().casefold())
             if separator and key and not _text(data, key):
                 data[key] = value.strip()
+    return data
+
+
+def summarize(data: Mapping) -> str:
+    """Persist only predefined categories. Never copy input strings into the summary."""
+    return _summarize(_message_fields(data))
+
+
+def _summarize(data: Mapping) -> str:
     result = []
     image = _text(data, "Image", "SourceImage", "NewProcessName", "ProcessName")
     parent = _text(data, "ParentImage", "ParentProcessName")
@@ -148,14 +162,22 @@ def normalize_context(raw: pd.DataFrame) -> pd.DataFrame:
                 break
     if not columns:
         return raw
-    if set(columns) == {"Message"} and "audit_context" in names:
-        return raw.drop(columns=[columns["Message"]])
     data = raw[list(columns.values())]
-    encoded = [
-        summarize(dict(zip(columns, values, strict=True)))
-        for values in data.itertuples(index=False, name=None)
-    ]
-    return raw.drop(columns=list(columns.values())).assign(audit_context=encoded)
+    result = raw.drop(columns=list(columns.values()))
+    encoded, operations = [], []
+    for values in data.itertuples(index=False, name=None):
+        fields = _message_fields(dict(zip(columns, values, strict=True)))
+        encoded.append(_summarize(fields))
+        command = _text(fields, "CommandLine", "ProcessCommandLine")
+        image = _text(fields, "Image", "NewProcessName", "ProcessName")
+        operations.append(summarize_process(image, command) if command else "")
+    if "audit_context" not in names or set(columns).difference(
+        {"Message", "CommandLine", "ProcessCommandLine"}
+    ):
+        result["audit_context"] = encoded
+    if any(operations):
+        result["process_context"] = operations
+    return result
 
 
 def context_counts(

@@ -11,10 +11,26 @@ from app.lanes.siem_edr.activity import (
     family_features,
 )
 from app.lanes.siem_edr.context import CONTEXT_COLUMNS, context_counts
+from app.lanes.siem_edr.operations import (
+    CORROBORATION_COLUMNS,
+    OPERATION_COLUMNS,
+    operation_features,
+)
 
 CONTEXT_FEATURE_SET = "5"
-FEATURE_SET_VERSION = "6"
-COMPATIBLE_FEATURE_SETS = ("1", "2", "3", "4", CONTEXT_FEATURE_SET, FEATURE_SET_VERSION)
+FAMILY_FEATURE_SET = "6"
+PROCESS_FEATURE_SET = "7"
+FEATURE_SET_VERSION = "8"
+COMPATIBLE_FEATURE_SETS = (
+    "1",
+    "2",
+    "3",
+    "4",
+    CONTEXT_FEATURE_SET,
+    FAMILY_FEATURE_SET,
+    PROCESS_FEATURE_SET,
+    FEATURE_SET_VERSION,
+)
 # Windows event IDs are scoped to a channel. Security IDs below are also
 # accepted on normalized security exports that omit the channel.
 SECURITY = {
@@ -105,7 +121,9 @@ CONTEXT_SCHEMA = [
     *ACTIVITY_COLUMNS,
     *CONTEXT_COLUMNS,
 ]
-FEATURE_COLUMNS = [*CONTEXT_SCHEMA, *FAMILY_COLUMNS]
+FAMILY_SCHEMA = [*CONTEXT_SCHEMA, *FAMILY_COLUMNS]
+PROCESS_SCHEMA = [*FAMILY_SCHEMA, *OPERATION_COLUMNS]
+FEATURE_COLUMNS = [*PROCESS_SCHEMA, *CORROBORATION_COLUMNS]
 
 
 def _add_activity_rates(
@@ -197,6 +215,7 @@ def build_features(df: pd.DataFrame, spec: LaneSpec) -> FeatureFrame:
     X = X.join(activity_features(events, channel), validate="one_to_one")
     X = X.join(context_counts(events, df, X.index), validate="one_to_one")
     X = X.join(family_features(X), validate="one_to_one")
+    X = X.join(operation_features(events, df, X), validate="one_to_one")
     meta = X.index.to_frame(index=False).rename(
         columns={"host": "entity_value", "window": "window_start"}
     )

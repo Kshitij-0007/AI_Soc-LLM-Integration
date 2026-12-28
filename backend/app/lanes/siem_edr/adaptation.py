@@ -14,8 +14,14 @@ from app.core.model_manifest import model_version_dir
 from app.core.predictor import LoadedModel, load_artifact
 from app.core.resources import xgb_threads
 from app.core.training import PROJECT_DIR
-from app.lanes.siem_edr.activity import FAMILY_COLUMNS
-from app.lanes.siem_edr.features import FEATURE_COLUMNS, build_features
+from app.lanes.siem_edr.activity import ACTIVITY_COLUMNS, FAMILY_COLUMNS
+from app.lanes.siem_edr.context import CONTEXT_COLUMNS
+from app.lanes.siem_edr.features import (
+    FAMILY_SCHEMA,
+    FEATURE_COLUMNS,
+    PROCESS_SCHEMA,
+    build_features,
+)
 from app.lanes.siem_edr.parser import parse, recording_hashes
 from app.lanes.siem_edr.refinement import (
     KEYS,
@@ -33,9 +39,12 @@ from app.lanes.siem_edr.release import refinement_hashes
 from app.lanes.siem_edr.train import validated_capture
 
 SIGNAL_ROUNDS = 10
-ADAPTATION_ROUNDS = 20
-ANCHOR_CURVATURE = 10.0
+ADAPTATION_ROUNDS = 30
+ANCHOR_CURVATURE = 5.0
 SAMPLE_FRACTION = 0.8
+# Let the frozen trees handle generic volume. Adapt using channel-specific
+# activity, process context and correlated family evidence.
+ADAPTATION_COLUMNS = [*ACTIVITY_COLUMNS, *CONTEXT_COLUMNS, *FAMILY_COLUMNS]
 
 
 def security_views(folder: Path, allowed: FeatureFrame) -> FeatureFrame:
@@ -76,22 +85,28 @@ def security_views(folder: Path, allowed: FeatureFrame) -> FeatureFrame:
     return _select(result, result.meta.sort_values(["capture_sha256", *KEYS]).index)
 
 
-def _fit_rounds(
-    base: LoadedModel, frame: FeatureFrame, *, anchors: int = 0
+def fit_family_rounds(
+    base: LoadedModel,
+    frame: FeatureFrame,
+    *,
+    stage: str,
+    columns: list[str],
+    rounds: int,
+    depth: int = 2,
+    anchors: int = 0,
+    penalty: float = 0.0,
+    weights: pd.Series | None = None,
 ) -> LoadedModel:
-    """Learn pooled signals first, then penalize changes on previous patterns."""
+    """Append conditional family trees with splits restricted to selected inputs."""
     labels = base.class_labels
-    family_only = anchors == 0
-    columns = FAMILY_COLUMNS if family_only else FEATURE_COLUMNS
-    rounds = SIGNAL_ROUNDS if family_only else ADAPTATION_ROUNDS
-    weights = _recording_weights(frame.y, frame.meta.capture_sha256)
+    if weights is None:
+        weights = _recording_weights(frame.y, frame.meta.capture_sha256)
+        weights = weights / weights.mean()
     matrix = xgb.DMatrix(
         frame.X,
         label=pd.Categorical(frame.y, categories=labels).codes,
-        weight=weights / weights.mean(),
-        feature_weights=frame.X.columns.isin(columns).astype(float)
-        if family_only
-        else None,
+        weight=weights,
+        feature_weights=frame.X.columns.isin(columns).astype(float),
         nthread=xgb_threads(),
     )
     observed = frame.X[columns].gt(0).any(axis=1).to_numpy()
@@ -99,17 +114,16 @@ def _fit_rounds(
 
     def objective(margins, data):
         gradient, curvature = _context_loss(margins, data, observed, benign)
-        # Historic examples limit the size of shared leaf updates. They
-        # contribute no new gradient toward a previously learned label.
-        gradient[:anchors] = 0
-        curvature[:anchors] = ANCHOR_CURVATURE
+        # Replay historical errors while damping large changes to shared
+        # leaves. Preserve the stronger penalty on rows with missing context.
+        curvature[:anchors] += penalty
         return gradient, curvature
 
     params = dict(
         base.train_stats["family_evidence_params"],
-        max_depth=2 if family_only else 4,
+        max_depth=depth,
         min_child_weight=1,
-        colsample_bytree=SAMPLE_FRACTION * len(columns) / len(FEATURE_COLUMNS),
+        colsample_bytree=SAMPLE_FRACTION * len(columns) / len(base.feature_list),
         nthread=xgb_threads(),
     )
     booster = xgb.train(
@@ -122,13 +136,14 @@ def _fit_rounds(
     splits = booster[base.booster.num_boosted_rounds() :].get_score()
     if not splits or set(splits).difference(columns):
         raise ValueError("Invalid SIEM adaptation splits")
-    stage = "pooled_signals" if family_only else "channel_adaptation"
     stats = dict(base.train_stats, num_boost_round=booster.num_boosted_rounds())
     stats[stage] = {
         "rounds": rounds,
         "params": params,
         "anchors": anchors,
+        "anchor_curvature": penalty,
         "examples": len(frame.X) - anchors,
+        "eligible_features": list(columns),
     }
     return replace(base, booster=booster, train_stats=stats, metrics={})
 
@@ -142,7 +157,7 @@ def adapt(
     if (
         base.manifest.lane_id != LANE
         or not base.manifest.detection_rounds
-        or base.feature_list != FEATURE_COLUMNS
+        or base.feature_list not in (FAMILY_SCHEMA, PROCESS_SCHEMA, FEATURE_COLUMNS)
         or "family_evidence_params" not in base.train_stats
     ):
         raise ValueError("Expected a compatible SIEM parent with family rounds")
@@ -165,18 +180,38 @@ def adapt(
         raise ValueError("New recordings overlap training history")
     if not views.meta.capture_sha256.isin(previous.meta.capture_sha256).all():
         raise ValueError("Security views must come from historical training recordings")
+    # Preserve the parent's input width when replaying an older recipe.
+    previous, incoming, views = (
+        replace(frame, X=frame.X[base.feature_list])
+        for frame in (previous, incoming, views)
+    )
     prior, _ = distinct_attack_patterns(previous)
     pooled, counts = distinct_attack_patterns(_combine(previous, incoming))
     if prior.X.empty or set(pooled.y) != families:
         raise ValueError("Insufficient distinct SIEM training patterns")
-    model = _fit_rounds(base, pooled)
+    model = fit_family_rounds(
+        base,
+        pooled,
+        stage="pooled_signals",
+        columns=FAMILY_COLUMNS,
+        rounds=SIGNAL_ROUNDS,
+    )
     combined = _combine(prior, _combine(incoming, views))
-    model = _fit_rounds(model, combined, anchors=len(prior.X))
+    model = fit_family_rounds(
+        model,
+        combined,
+        stage="channel_adaptation",
+        columns=ADAPTATION_COLUMNS,
+        rounds=ADAPTATION_ROUNDS,
+        depth=4,
+        anchors=len(prior.X),
+        penalty=ANCHOR_CURVATURE,
+    )
     model.train_stats["adaptation_patterns"] = counts
     model.train_stats["channel_adaptation"].update(
         new_class_counts=incoming.y.value_counts().to_dict(),
         security_views=len(views.X),
-        anchor_curvature=ANCHOR_CURVATURE,
+        replay_historical_errors=True,
     )
     return model
 
@@ -210,6 +245,8 @@ def main() -> None:
         f"Parent version: {args.base_version}",
         f"Replay SHA256: {digests[-1]}",
         "Security projections use training windows only. Detector unchanged.",
+        "Replay distinct historical attack patterns with additive curvature.",
+        "Restrict new splits to Windows activity, context and family evidence.",
     ]
     result = _save_candidate(
         base,

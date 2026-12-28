@@ -11,17 +11,32 @@ import xgboost as xgb
 from app.core.contracts import FeatureFrame
 from app.core.discovery import discover_lanes
 from app.core.predictor import load_artifact
-from app.core.training import train_and_save
+from app.core.training import BASE_PARAMS, train_and_save
 from app.lanes.siem_edr.activity import ACTIVITY_COLUMNS, FAMILY_COLUMNS
 from app.lanes.siem_edr.adaptation import (
+    ADAPTATION_COLUMNS,
     ADAPTATION_ROUNDS,
+    ANCHOR_CURVATURE,
     SIGNAL_ROUNDS,
     adapt,
     security_views,
 )
 from app.lanes.siem_edr.context import CONTEXT_COLUMNS
 from app.lanes.siem_edr.features import CONTEXT_SCHEMA, FEATURE_COLUMNS, build_features
+from app.lanes.siem_edr.operations import (
+    OPERATION_COLUMNS,
+    attach_operations,
+    summarize_process,
+)
 from app.lanes.siem_edr.parser import parse, recording_hashes
+from app.lanes.siem_edr.process_refinement import (
+    CORROBORATED_SIGNALS,
+    CORROBORATED_WEIGHT,
+    PROCESS_SIGNALS,
+    REPLAY_ROUNDS,
+    evidence_weights,
+    refine_recordings,
+)
 from app.lanes.siem_edr.refinement import (
     ACTIVITY_SCHEMA,
     NO_CONTEXT_CURVATURE,
@@ -40,6 +55,188 @@ from app.lanes.siem_edr.refinement import (
     refine_evidence,
 )
 from app.lanes.siem_edr.release import failures, verify_refinements
+
+
+def test_process_evidence_is_scoped_redacted_and_independent_of_labels(tmp_path):
+    path = tmp_path / "process.csv"
+    data = pd.DataFrame(
+        {
+            "timestamp": "2026-01-01T01:02:00Z",
+            "host_name": ["a", "b", "c", "d", "e"],
+            "channel": ["Sysmon", "Security", "Security", "Security", "Sysmon"],
+            "event_id": [1, 4688, 4624, 4720, 1],
+            "CommandLine": [
+                "cmdkey private-value",
+                "New-LocalUser password private-value",
+                "cmdkey",
+                "",
+                "AtomicT1003-password",
+            ],
+        }
+    )
+    data.to_csv(path, index=False)
+    parsed = parse(path)
+    assert "CommandLine" not in parsed
+    assert "private-value" not in parsed.to_json()
+    spec = discover_lanes()["siem_edr"]
+    features = build_features(parsed, spec).X
+    assert features.cmd_identity.tolist() == [1, 0, 0, 0, 0]
+    assert features.cmd_autostart.tolist() == [0, 1, 0, 1, 0]
+    pd.testing.assert_frame_equal(
+        features, build_features(parsed.assign(label="Persistence"), spec).X
+    )
+    nested = tmp_path / "process.jsonl"
+    nested.write_text(
+        json.dumps({"winlog": {"event_data": {"CommandLine": "cmdkey"}}}),
+        encoding="utf-8",
+    )
+    assert parse(nested, "jsonl").process_context.item() == "secret_store"
+    assert not summarize_process("", " " * 8192 + "cmdkey")
+
+
+def test_process_summaries_must_match_the_correct_recording_and_time():
+    raw = pd.DataFrame(
+        {
+            "timestamp": ["one", "two", "three"],
+            "recording": ["x", "x", "y"],
+            "event_id": ["1", "5", "1"],
+            "channel": "Sysmon",
+        }
+    )
+    summary = raw.loc[[2, 0], ["recording", "timestamp"]].assign(
+        process_context=["remote", "identity"]
+    )
+    assert attach_operations(raw, summary).process_context.tolist() == [
+        "identity",
+        "",
+        "remote",
+    ]
+    for invalid in (
+        summary.iloc[:1],
+        summary.assign(recording="z"),
+        pd.concat([summary, summary]),
+        summary.assign(label="label"),
+        summary.assign(process_context="arbitrary"),
+    ):
+        with pytest.raises(ValueError):
+            attach_operations(raw, invalid)
+
+
+def test_credential_strength_requires_distinct_launches_in_one_host_window():
+    raw = pd.DataFrame(
+        {
+            "timestamp": [
+                f"2026-02-01T00:{time}Z"
+                for time in ["00:00", "00:00", "05:00", "00:00", "00:01", "00:00"]
+            ],
+            "host_name": ["a", "a", "a", "b", "b", "c"],
+            "channel": "Sysmon",
+            "event_id": 1,
+            "process_context": ["identity|identity"]
+            + ["identity"] * 4
+            + ["secret_store"],
+        }
+    )
+    spec = discover_lanes()["siem_edr"]
+    frame = build_features(raw.iloc[::-1], spec)
+    assert frame.X.cmd_identity.tolist() == [1, 1, 1, 1]
+    assert frame.X.credential_evidence.tolist() == [0, 0, 2, 2]
+
+
+def test_remote_parent_is_weak_without_a_matching_service_install():
+    raw = pd.DataFrame(
+        {
+            "timestamp": "2026-02-01T01:00:00Z",
+            "host_name": list("abbcddee"),
+            "channel": [
+                "Sysmon",
+                "Sysmon",
+                "System",
+                "Security",
+                "Security",
+                "Security",
+                "Security",
+                "System",
+            ],
+            "event_id": [1, 1, 7045, 4624, 4624, 5379, 4624, 7045],
+            "logon_type": [None, None, None, 3, 3, None, 10, None],
+            "audit_context": ["parent_remote_client"] * 2 + [None] * 6,
+        }
+    )
+    frame = build_features(raw, discover_lanes()["siem_edr"])
+    assert frame.X.session_evidence.tolist() == [0, 2, 1, 0, 2]
+    assert frame.X.credential_evidence.tolist() == [0, 0, 0, 1, 0]
+
+
+def test_access_events_resolve_ambiguous_startup_commands():
+    raw = pd.DataFrame(
+        {
+            "timestamp": "2026-02-01T01:00:00Z",
+            "host_name": list("abcc"),
+            "channel": ["Sysmon", "Sysmon", "Sysmon", "Security"],
+            "event_id": [1, 1, 1, 4720],
+            "process_context": [
+                "autostart",
+                "autostart|registry_write",
+                "autostart|control",
+                "",
+            ],
+        }
+    )
+    frame = build_features(raw, discover_lanes()["siem_edr"])
+    assert frame.X.cmd_autostart.tolist() == [1, 1, 1]
+    assert frame.X.access_modification.tolist() == [1, 0, 1]
+    training = FeatureFrame(
+        frame.X, frame.meta.assign(capture_sha256="a"), pd.Series(["Persistence"] * 3)
+    )
+    weights = evidence_weights(
+        training, CORROBORATED_SIGNALS, factor=CORROBORATED_WEIGHT
+    )
+    assert weights.tolist() == [CORROBORATED_WEIGHT, 1, 1]
+
+
+def test_only_unambiguous_support_changes_recording_weights():
+    x = pd.DataFrame(0.0, index=range(4), columns=OPERATION_COLUMNS)
+    x.loc[[0, 2], "cmd_identity"] = 1
+    x.loc[[1, 2], "cmd_control"] = 1
+    frame = FeatureFrame(
+        x,
+        pd.DataFrame({"capture_sha256": ["a"] * 4}),
+        pd.Series(["Credential Access"] * 4),
+    )
+    assert evidence_weights(frame, PROCESS_SIGNALS).tolist() == [2, 0.5, 1, 1]
+
+
+def test_recording_update_keeps_detector_and_excludes_duplicate_patterns(tmp_path):
+    labels = pd.Series(["BENIGN", *PROCESS_SIGNALS] * 32)
+    x = pd.DataFrame(0.0, index=labels.index, columns=FEATURE_COLUMNS)
+    x["event_count"] = np.arange(len(x)) + 1
+    x["logon_success"] = labels.eq("BENIGN").astype(float)
+    x["process_start"] = np.arange(len(x)) % 5
+    groups = pd.DataFrame({"capture_sha256": np.where(x.index < 80, "old", "new")})
+    result = train_and_save(
+        FeatureFrame(x.iloc[:80], groups.iloc[:80], labels.iloc[:80]),
+        "siem_edr",
+        models_dir=tmp_path,
+        cv_folds=0,
+        n_jobs=1,
+    )
+    parent = load_artifact(tmp_path / "siem_edr" / result["version"])
+    rounds = parent.booster.num_boosted_rounds()
+    parent.manifest.detection_rounds = rounds
+    parent.train_stats["family_evidence_params"] = dict(BASE_PARAMS, num_class=5)
+    x.loc[81] = x.loc[1]
+    frame = FeatureFrame(x, groups, labels)
+    with pytest.raises(ValueError, match="new attack patterns"):
+        refine_recordings(parent, frame, {"missing"})
+    updated = refine_recordings(parent, frame, {"new"})
+    stats = updated.train_stats["recording_update"]
+    assert stats["examples"] == 63
+    assert stats["anchors"] == 64
+    assert stats["patterns"]["repeated"] == 1
+    assert parent.booster.num_boosted_rounds() == rounds
+    assert updated.booster.num_boosted_rounds() == rounds + REPLAY_ROUNDS
+    compare(parent, updated, frame)
 
 
 def test_release_checks_each_family_even_when_overall_accuracy_is_high():
@@ -390,6 +587,13 @@ def test_family_extension_preserves_detector_and_original_columns(tmp_path):
     incoming.X["event_count"] += len(context.X)
     incoming.X[FAMILY_COLUMNS[:4]] = np.roll(incoming.X[FAMILY_COLUMNS[:4]], 1, axis=1)
     adapted = adapt(rebuilt, context, incoming, context)
+    channel = adapted.train_stats["channel_adaptation"]
+    assert channel["anchors"] == len(context.X)
+    assert channel["replay_historical_errors"]
+    assert channel["anchor_curvature"] == ANCHOR_CURVATURE
+    splits = adapted.booster[expected + SIGNAL_ROUNDS :].get_score()
+    assert splits and set(splits) <= set(ADAPTATION_COLUMNS)
+    assert "event_count" not in ADAPTATION_COLUMNS
     assert (
         adapted.booster.num_boosted_rounds()
         == expected + SIGNAL_ROUNDS + ADAPTATION_ROUNDS

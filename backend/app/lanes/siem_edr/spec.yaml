@@ -22,5 +22,6 @@ columns:
     - {name: channel, type: string, default: unknown, aliases: [LogName, winlog.channel]}
     - {name: label, type: string, default: null}
     - {name: audit_context, type: string, default: ""}
+    - {name: process_context, type: string, default: ""}
     - {name: logon_type, type: int, default: null, aliases: [LogonType, winlog.event_data.LogonType]}
     - {name: target_image, type: string, default: null, aliases: [TargetImage, winlog.event_data.TargetImage]}

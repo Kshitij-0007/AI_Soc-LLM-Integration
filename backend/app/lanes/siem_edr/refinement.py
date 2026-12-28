@@ -31,13 +31,18 @@ from app.lanes.siem_edr.context import CONTEXT_COLUMNS
 from app.lanes.siem_edr.features import (
     CONTEXT_FEATURE_SET,
     CONTEXT_SCHEMA,
+    FAMILY_FEATURE_SET,
+    FAMILY_SCHEMA,
     FEATURE_COLUMNS,
     FEATURE_SET_VERSION,
     OTHER_CHANNELS,
+    PROCESS_FEATURE_SET,
+    PROCESS_SCHEMA,
     SECURITY,
     SYSMON,
     build_features,
 )
+from app.lanes.siem_edr.operations import attach_operations
 from app.lanes.siem_edr.parser import parse, recording_hashes
 from app.lanes.siem_edr.train import (
     read_captures,
@@ -85,7 +90,7 @@ def _combine(left: FeatureFrame, right: FeatureFrame) -> FeatureFrame:
     )
 
 
-def read_replay(path: Path) -> FeatureFrame:
+def read_replay(path: Path, operations: pd.DataFrame | None = None) -> FeatureFrame:
     """Read a combined labeled export. Recording digests are for weights only."""
     spec = discover_lanes()[LANE]
     raw = parse(path, "csv")
@@ -94,6 +99,8 @@ def read_replay(path: Path) -> FeatureFrame:
         or not raw.recording.str.fullmatch("[0-9a-f]{64}", na=False).all()
     ):
         raise ValueError("Replay requires a recording SHA-256 per event")
+    if operations is not None:
+        raw = attach_operations(raw, operations)
     data = validated_capture(raw, path, spec)
     frame = build_features(data, spec)
     if frame.y is None or frame.y.isna().any():
@@ -301,10 +308,14 @@ def refine_evidence(
     base: LoadedModel, examples: FeatureFrame, *, rebuild: bool = False
 ) -> LoadedModel:
     """Fit corrections for alert families without changing the detection prefix."""
-    expected = FEATURE_COLUMNS if rebuild else CONTEXT_SCHEMA
+    expected = (
+        (FAMILY_SCHEMA, PROCESS_SCHEMA, FEATURE_COLUMNS)
+        if rebuild
+        else (CONTEXT_SCHEMA,)
+    )
     previous_params = "family_evidence_params" if rebuild else "activity_params"
     if (
-        base.feature_list != expected
+        base.feature_list not in expected
         or list(examples.X) != FEATURE_COLUMNS
         or previous_params not in base.train_stats
     ):
@@ -461,10 +472,12 @@ def compare(base: LoadedModel, candidate: LoadedModel, frame: FeatureFrame) -> d
     }
 
 
-def _verified_replay(path: Path) -> tuple[FeatureFrame, str]:
+def _verified_replay(
+    path: Path, operations: pd.DataFrame | None = None
+) -> tuple[FeatureFrame, str]:
     with path.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    frame = read_replay(path)
+    frame = read_replay(path, operations)
     with path.open("rb") as stream:
         if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
             raise ValueError("Replay changed during training")
@@ -472,14 +485,18 @@ def _verified_replay(path: Path) -> tuple[FeatureFrame, str]:
 
 
 def _evidence_training(
-    original: FeatureFrame, dev: FeatureFrame, paths: list[Path]
+    original: FeatureFrame,
+    dev: FeatureFrame,
+    paths: list[Path],
+    *,
+    operations: dict[Path, pd.DataFrame] | None = None,
 ) -> tuple[FeatureFrame, list[str]]:
     """Keep all windows of the same recording together, including secondary sources."""
     frames = []
     digests = []
     seen = set(original.meta.capture_sha256) | set(dev.meta.capture_sha256)
     for path in paths:
-        frame, digest = _verified_replay(path)
+        frame, digest = _verified_replay(path, (operations or {}).get(path))
         hashes = recording_hashes(path)
         if digest in digests or hashes & seen:
             raise ValueError("Family replay repeats a recording")
@@ -612,11 +629,12 @@ def _save_candidate(
     for metric in ("accuracy", "macro_f1"):
         if scores[metric] < comparison["base"][metric]:
             raise ValueError(f"Development {metric} regressed")
-    feature_set = (
-        FEATURE_SET_VERSION
-        if model.feature_list == FEATURE_COLUMNS
-        else CONTEXT_FEATURE_SET
-    )
+    feature_set = {
+        tuple(FEATURE_COLUMNS): FEATURE_SET_VERSION,
+        tuple(PROCESS_SCHEMA): PROCESS_FEATURE_SET,
+        tuple(FAMILY_SCHEMA): FAMILY_FEATURE_SET,
+        tuple(CONTEXT_SCHEMA): CONTEXT_FEATURE_SET,
+    }[tuple(model.feature_list)]
     manifest = base.manifest.model_copy(
         update={
             "version": version,

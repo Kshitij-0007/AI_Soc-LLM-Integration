@@ -1,5 +1,271 @@
 # Windows SIEM / EDR
 
+## Additional Windows recordings in 1.17.0
+
+This offline update uses [Splunk Attack Data](https://github.com/splunk/attack_data/tree/5950536c6392deaf5332da997ce41c48f4ac4e05/datasets/attack_techniques).
+The dataset consists of Windows events collected during lab exercises.
+A scenario label can cover background activity. A correct prediction means
+the model identified the scenario family for that host and five-minute window.
+
+Of 352,469 events from 143 previously unused files, 544 overlapped earlier
+host windows and 17,587 shared a window with another scenario. Both were
+excluded. The training export has 259,401 events in 387 windows from 47
+exercises. These include 104,796 Credential Access and 50,311 Persistence
+events. The test export has 74,937 events in 111 windows from 15 separate
+exercises. No benign controls were included in this test.
+
+The importer verified SHA-256 against the Git LFS pointers, mapped techniques
+with exactly one matching family in Enterprise ATT&CK 16.1 and grouped
+channels by scenario directory. It treated timestamps without an offset as
+UTC, checked full and short host names, and excluded previously observed
+scenario directories from test eligibility. Within each family, order eligible
+directories by SHA-256 of their path. Reserve the first third, rounded to the
+nearest integer with at least one directory. Neither the directory nor the
+technique ID is a prediction input.
+
+The update preserves the existing attack detector. It removes conflicting
+and repeated training patterns at float32 precision, balances recording and
+class weights, and assigns equal total weight to new and historical examples.
+The existing development checks still apply before saving a candidate.
+
+### Results on the reserved scenarios
+
+Both versions flagged 38/111 windows (34.23%). Among those 38 alerts the
+new model identified 17 families correctly (44.74%), up from 14 (36.84%).
+The table includes all 111 windows, including the 73 classified as benign.
+
+| Correct family | 1.16.0 | 1.17.0 |
+|---|---:|---:|
+| Credential Access | 2/30 | 4/30 |
+| Defense Evasion | 5/36 | 6/36 |
+| Lateral Movement | 2/4 | 2/4 |
+| Persistence | 5/41 | 5/41 |
+| All attack scenarios | 12.61% | 15.32% |
+| Four-family macro F1 | 0.193 | 0.249 |
+
+The training update used 356 distinct new patterns after filtering.
+The 30-round update kept mixed development accuracy and macro F1 unchanged.
+On the earlier 442-window replay, accuracy stayed at 45.70% while macro F1
+fell from 0.4413 to 0.4395. Checkpoint selection used training scenarios and
+development data only. The blind comparison scored both frozen artifacts
+without label or recording columns before comparing with the scenario labels.
+
+**Do not activate this build.** The attack detector missed 33 of 41
+Persistence windows and 16 of 30 Credential Access windows. This limits the
+benefit of refining family scores alone. The scenario-level results do not
+measure false alarms or establish accuracy for real incidents. A detector
+update needs reviewed attack intervals and matched benign host activity.
+The local report is `outputs/evaluation/siem_edr/1.17.0/independent.json`.
+
+To reproduce the fit from `backend`, use an unused output version and the
+prepared local exports. The data, source inventory and trained artifacts are
+git-ignored. The local inventory under `data/datasets/siem_windows_v2/windows_red_team/sources.json`
+records file hashes, labels and roles. Keep `test.csv` out of training.
+
+```powershell
+$d = "data/datasets/siem_windows_v2"
+python -m app.lanes.siem_edr.process_refinement --base-version 1.16.0 --version 1.17.0 --training "$d/train" --development "$d/development" --history "$d/splunk_training_context.csv" "$d/hayabusa_training_context.csv" "$d/splunk_frozen_history.csv" "$d/splunk_external_context.csv" --source "$d/atomic_train.csv" --operations "$d/atomic_train_process.csv.gz" --incoming "$d/windows_red_team/train.csv"
+python scripts/register_models.py siem_edr 1.17.0 --check-only
+```
+
+To display the saved report on the evaluation machine, run
+`python -m app.lanes.siem_edr.release --version 1.17.0 --show independent`.
+
+## Joint event and process evidence in 1.16.0
+
+**Offline candidate.** Feature set 8 preserves the original 157 columns and
+appends three behavioral inputs. All observations are scoped to one host
+and five-minute UTC window.
+
+- Credential evidence distinguishes a failed logon or credential read
+  from credential store activity or repeated identity operations. Multiple
+  copies of a launch at the same timestamp count once.
+- Session evidence separates a network logon without competing signals
+  from remote commands, interactive remote logons, reconnects and service
+  installation alongside remote activity. A remote parent alone is weak.
+- Access modification combines account or startup changes with startup
+  commands. Concurrent registry or control changes weaken the command
+  signal unless an access-change event supports it.
+
+Training uses the same feature set 6 parent and verified exports as 1.15.0.
+The first 280 rounds are shared, including the 150-round attack detector.
+The last 80 rounds replace the earlier 120. They learn from 1,946 attack
+windows using recording and class weights. Where only one family has
+evidence, multiply the weight by four if the scenario agrees and divide
+by four if it conflicts. Mixed and unsupported windows retain their normal
+weights. At scoring time the single XGBoost booster receives no labels,
+identifiers or unredacted commands.
+
+### Development comparison
+
+Five previously reviewed, scenario-labeled attack exports cover 80,132
+events. Exclude training and development host windows and count a host
+window only once across exports. This removes three windows from Splunk
+separate techniques. No source recording digest overlaps training. These
+results informed development and cannot establish performance on new hosts.
+
+| Correct family on all attacks, including missed alerts | 1.15.0 | 1.16.0 |
+|---|---:|---:|
+| Atomic EVTX with process evidence | 63/109 | 69/109 |
+| Splunk frozen test | 19/35 | 19/35 |
+| Splunk comparison | 17/53 | 17/53 |
+| Hayabusa | 27/55 | 28/55 |
+| Splunk separate techniques | 62/190 | 69/190 |
+| Total | 188/442 (42.53%) | 202/442 (45.70%) |
+| Macro F1 across four families | 0.404 | 0.441 |
+
+Both detected 398/442 attacks. The original Atomic CSV without process
+summaries improved from 52/109 to 56/109. This second view of the same
+windows is excluded from the total.
+
+| Attack family | Previous recall | New recall | New precision |
+|---|---:|---:|---:|
+| Credential Access | 26/50 | 24/50 | 44.44% |
+| Defense Evasion | 110/211 | 115/211 | 74.19% |
+| Lateral Movement | 15/51 | 24/51 | 24.49% |
+| Persistence | 37/130 | 39/130 | 42.86% |
+
+Credential Access lost two correct decisions. Lateral Movement still has
+low precision. In the Splunk separate-techniques export, many windows
+contain only network connections. Scenario labels can describe activity
+outside a given five-minute window.
+
+On a separate replay of two mixed Windows archives, five-class accuracy
+rose from 121/157 to 123/157. Both versions alerted on 6/83 benign windows.
+Mixed development remained 66/107 with 4/48 false alarms. The artifact
+stays offline pending an independent test and the existing release checks.
+
+Locally, median scoring time for 14,144 prepared windows dropped from
+507.7 to 484.9 ms over 12 alternating runs per version. This repeats
+the 442 rows for timing only and excludes feature extraction and SHAP.
+The saved XGBoost JSON shrank from 2,036,341 to 1,909,507 bytes.
+
+From `backend`, view the saved comparison with
+`python -m app.lanes.siem_edr.release --version 1.16.0 --show benchmark`.
+The full report at `outputs/evaluation/siem_edr/1.16.0/benchmark.json`
+includes per-source confusion matrices, artifact hashes and timing details.
+
+To reproduce the fit with the prepared exports below and an unused version,
+run the following commands.
+
+```powershell
+$d = "data/datasets/siem_windows_v2"
+python -m app.lanes.siem_edr.process_refinement --base-version 1.14.0 --version 1.16.0 --corroborate --training "$d/train" --development "$d/development" --history "$d/splunk_training_context.csv" "$d/hayabusa_training_context.csv" "$d/splunk_frozen_history.csv" "$d/splunk_external_context.csv" --source "$d/atomic_train.csv" --operations "$d/atomic_train_process.csv.gz"
+python scripts/register_models.py siem_edr 1.16.0 --check-only
+```
+
+## Process evidence in 1.15.0
+
+**Offline candidate.** Feature set 7 extends the previous 151 inputs with
+six flags for identity operations, remote access, startup or account changes,
+security controls, module execution and registry writes. System Monitor
+process creation (Sysmon 1) and Security 4688 can supply these details
+through `CommandLine`, `ProcessCommandLine`, their Winlogbeat fields or
+a rendered `Message`. Raw commands and technique IDs are excluded from
+the feature matrix. Missing details are supported. Existing account and
+startup events still contribute when commands are absent.
+
+The first 150 rounds of the single booster continue to decide whether
+to alert. Starting from 1.14.0, the update adds 30 rounds on 1,558 distinct
+event patterns and 120 rounds on operation flags across 1,946 labeled
+attack windows. An unambiguous signal doubles the training weight when it
+agrees with the scenario label and halves it otherwise. Ambiguous or absent
+signals keep the recording and class weights. Labels are never rewritten.
+
+### Results on the same 109 reviewed Atomic windows
+
+The denominator includes missed alerts. All three comparisons detected
+95/109 attacks. The scenario split contains no benign controls.
+
+| Correct family | 1.14.0 | 1.15.0 original CSV | 1.15.0 with process evidence |
+|---|---:|---:|---:|
+| Credential Access | 5/28 | 6/28 | 16/28 |
+| Defense Evasion | 43/67 | 42/67 | 42/67 |
+| Lateral Movement | 0/3 | 0/3 | 0/3 |
+| Persistence | 2/11 | 4/11 | 5/11 |
+| All attacks | 45.87% | 47.71% | 57.80% |
+| Macro F1 | 0.274 | 0.329 | 0.431 |
+
+Of the 8,671 evaluation events, 2,249 were Sysmon process starts.
+The process summaries were matched by original recording SHA-256 and
+timestamp. All 523 evaluation recording hashes and all host windows were
+disjoint from training. The same reviewed techniques informed feature
+selection. This is a development comparison. A fresh labeled capture is
+needed before deployment.
+
+The mixed development set remained at 66/107 correct, with 4/48 false
+alarms. Three other Splunk replays were unchanged at 63/193, 19/35 and
+17/53. Hayabusa improved from 26/55 to 27/55. Detection decisions and
+benign probabilities were identical across these checks.
+
+### Reproduction
+
+From `backend`, use the verified training exports and the gzip summaries
+from the pinned [Atomic EVTX logs](https://github.com/arniki/atomic-evtx/tree/8de5fa8f158b4d72d1e3c6f07053162c90ee6238/attacks_by_category_atomic_removed).
+The two small summary files contain only `recording`, `timestamp` and
+`process_context`. Match the Sysmon JSON event to its original CSV by the
+SHA-256 of the source file and exact event timestamp. Apply
+`operations.summarize_process(Image, CommandLine)` to each process start.
+Include blank summaries for launches without a matching operation.
+`atomic_train_process.csv.gz` covers 7,246 training starts.
+`atomic_holdout_process.csv.gz` is evaluation only. Pass the latter as the
+optional operations DataFrame to `refinement.read_replay` for the enriched
+comparison. Ordinary uploads need only the original event columns.
+
+To display the existing report, run
+`python -m app.lanes.siem_edr.release --version 1.15.0 --show benchmark`.
+The report includes both CSV variants under `comparisons` in
+`outputs/evaluation/siem_edr/1.15.0/benchmark.json`.
+
+To train in a checkout where the destination version is unused, run
+
+```powershell
+$d = "data/datasets/siem_windows_v2"
+python -m app.lanes.siem_edr.process_refinement --base-version 1.14.0 --version 1.15.0 --training "$d/train" --development "$d/development" --history "$d/splunk_training_context.csv" "$d/hayabusa_training_context.csv" "$d/splunk_frozen_history.csv" "$d/splunk_external_context.csv" --source "$d/atomic_train.csv" --operations "$d/atomic_train_process.csv.gz"
+python scripts/register_models.py siem_edr 1.15.0 --check-only
+```
+
+## Historical replay in 1.14.0
+
+This offline candidate retains the same attack detector. It fits 10 pooled
+signal rounds and 30 channel adaptation rounds. New splits use channel
+activity, process context and family evidence. Earlier trees still cover
+volume statistics. The update learns from historical errors on 1,241
+distinct patterns. An additive curvature
+penalty limits changes to the predictions for those patterns. The 319
+additional Atomic windows and 193 projected Security views are training
+data only. There is still one booster.
+
+On the **reviewed** Atomic EVTX split below, 1.12.0 and 1.14.0 both
+detected 95/109 attacks. Correct families increased from 45 to 50
+(45.87%), with 47 correct in the intermediate run. Macro F1 across
+the four represented classes rose from 0.238 to 0.274.
+Recall was 5/28 for Credential Access, 43/67 for Defense
+Evasion, 0/3 for Lateral Movement and 2/11 for Persistence. This split
+has no benign controls. The detector's decisions and benign probabilities
+were verified unchanged on all six reviewed sets.
+
+| Additional replay | Correct windows in both versions |
+|---|---:|
+| Splunk separate techniques | 63/193 |
+| Splunk frozen test | 19/35 |
+| Splunk comparison | 17/53 |
+| Hayabusa | 26/55 |
+| Mixed development | 66/107, with 4/48 false alarms |
+
+Train from `backend` with the prepared exports and an unused output version.
+
+```powershell
+$d = "data/datasets/siem_windows_v2"
+python -m app.lanes.siem_edr.adaptation --base-version 1.11.0 --version 1.14.0 --data "$d/train" --development "$d/development" --history "$d/splunk_training_context.csv" "$d/hayabusa_training_context.csv" "$d/splunk_frozen_history.csv" "$d/splunk_external_context.csv" --incoming "$d/atomic_train.csv"
+```
+
+View the saved comparison on the original machine with
+`python -m app.lanes.siem_edr.release --version 1.14.0 --show benchmark`.
+The comparison and confusion matrices are in
+`outputs/evaluation/siem_edr/1.14.0/benchmark.json`. These results informed
+selection. Keep this version offline until tested on new labeled hosts.
+
 ## Windows channel adaptation in 1.12.0
 
 Offline candidate only. The detector stays fixed. Ten family rounds use
@@ -23,12 +289,9 @@ Credential Access, 40/67 for Defense Evasion, 0/3 for Lateral Movement and
 2/11 for Persistence. Credential Access and Lateral Movement regressed.
 Do not promote this candidate or reuse this split as a fresh test.
 
-Run from backend with the prepared exports and an unused output version.
-The second command displays the saved evaluation separately.
+View the earlier evaluation from `backend`.
 
 ```powershell
-$d = "data/datasets/siem_windows_v2"
-python -m app.lanes.siem_edr.adaptation --base-version 1.11.0 --version 1.12.0 --data "$d/train" --development "$d/development" --history "$d/splunk_training_context.csv" "$d/hayabusa_training_context.csv" "$d/splunk_frozen_history.csv" "$d/splunk_external_context.csv" --incoming "$d/atomic_train.csv"
 python -m app.lanes.siem_edr.release --version 1.12.0 --show independent
 ```
 
