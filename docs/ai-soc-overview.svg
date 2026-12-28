@@ -1,0 +1,273 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 1024" width="1440" height="1024" font-family="Inter, Segoe UI, Arial, sans-serif" fill="none">
+<rect x="0" y="0" width="1440" height="1024" fill="#08111F" rx="0" stroke="none"/>
+<g id="Navigation">
+<rect x="0" y="0" width="216" height="1024" fill="#0B1525" rx="0" stroke="none"/>
+<path d="M216 0L216 1024" stroke="#263A51" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<g transform="translate(26 22) scale(1.4)">
+<path d="M10 0L19 4V10Q19 16 10 21Q1 16 1 10V4Z M5 10H8L10 6L12 14L14 10H16" stroke="#5DE4CB" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="67" y="45" font-size="23" fill="#F1F5FB" font-weight="700" text-anchor="start">AI-SOC</text>
+<text x="26" y="105" font-size="11" fill="#90A6BF" font-weight="700" text-anchor="start">WORKSPACE</text>
+<rect x="14" y="127" width="188" height="46" fill="#13333E" rx="9" stroke="none"/>
+<rect x="14" y="137" width="3" height="26" fill="#5DE4CB" rx="2" stroke="none"/>
+<g transform="translate(29 141) scale(0.93)">
+<path d="M1 1H8V8H1Z M12 1H19V8H12Z M1 12H8V19H1Z M12 12H19V19H12Z" stroke="#5DE4CB" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="63" y="156" font-size="14" fill="#5DE4CB" font-weight="600" text-anchor="start">Overview</text>
+<g transform="translate(29 194) scale(0.93)">
+<path d="M10 14V1M4 7L10 1L16 7M1 13V18H19V13" stroke="#A6B9CF" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="63" y="209" font-size="14" fill="#F1F5FB" font-weight="500" text-anchor="start">New analysis</text>
+<g transform="translate(29 247) scale(0.93)">
+<path d="M10 1L20 18H0Z M10 7V11 M10 14V15" stroke="#A6B9CF" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="63" y="262" font-size="14" fill="#F1F5FB" font-weight="500" text-anchor="start">Incidents</text>
+<rect x="158" y="245" width="32" height="22" fill="#17283E" rx="11" stroke="none"/>
+<text x="174" y="260" font-size="12" fill="#A6B9CF" font-weight="600" text-anchor="middle">18</text>
+<g transform="translate(29 300) scale(0.93)">
+<path d="M0 11H4L8 2L12 18L16 9H20" stroke="#A6B9CF" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="63" y="315" font-size="14" fill="#F1F5FB" font-weight="500" text-anchor="start">Predictions</text>
+<g transform="translate(29 353) scale(0.93)">
+<path d="M1 5L10 0L19 5V15L10 20L1 15Z M1 5L10 10L19 5 M10 10V20" stroke="#A6B9CF" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="63" y="368" font-size="14" fill="#F1F5FB" font-weight="500" text-anchor="start">Models</text>
+<g transform="translate(29 406) scale(0.93)">
+<path d="M3 1H13L18 6V19H3Z M12 1V7H18 M6 11H14M6 15H12" stroke="#7089A4" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="63" y="421" font-size="14" fill="#8095AC" font-weight="500" text-anchor="start">Reports</text>
+<path d="M24 473L192 473" stroke="#263A51" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="26" y="515" font-size="11" fill="#90A6BF" font-weight="700" text-anchor="start">LOG SOURCES</text>
+<g transform="translate(28 542) scale(0.9)">
+<path d="M7 1H13V7H7Z M0 14H6V20H0Z M14 14H20V20H14Z M10 7V10H3V14 M10 10H17V14" stroke="#69B8FF" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="62" y="557" font-size="14" fill="#A6B9CF" font-weight="400" text-anchor="start">NetFlow</text>
+<g transform="translate(28 587) scale(0.9)">
+<path d="M1 2H19V15H1Z M10 15V19M6 19H14M4 9H7L9 6L11 12L13 9H16" stroke="#B5A2FF" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="62" y="602" font-size="14" fill="#A6B9CF" font-weight="400" text-anchor="start">SIEM / EDR</text>
+<g transform="translate(28 632) scale(0.9)">
+<path d="M5 16C-1 16 -1 8 5 8C6 0 16 1 16 9C22 10 21 16 16 16Z" stroke="#5DE4CB" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="62" y="647" font-size="14" fill="#A6B9CF" font-weight="400" text-anchor="start">Cloud Entity</text>
+<rect x="17" y="891" width="182" height="106" fill="#111F31" rx="12" stroke="#263A51"/>
+<circle cx="36" cy="917" r="4" fill="#5DE4CB"/>
+<text x="50" y="922" font-size="13" fill="#F1F5FB" font-weight="600" text-anchor="start">Database online</text>
+<text x="32" y="951" font-size="12" fill="#A6B9CF" font-weight="400" text-anchor="start">3 log sources enabled</text>
+<text x="32" y="976" font-size="12" fill="#90A6BF" font-weight="400" text-anchor="start">Updated 14:32 UTC</text>
+</g>
+<g id="RunHeader">
+<rect x="217" y="0" width="1223" height="72" fill="#0B1525" rx="0" stroke="none"/>
+<path d="M216 72L1440 72" stroke="#263A51" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="248" y="42" font-size="14" fill="#A6B9CF" font-weight="400" text-anchor="start">Analysis</text>
+<g transform="translate(317 29) scale(0.75)">
+<path d="M7 4L13 10L7 16" stroke="#90A6BF" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="345" y="42" font-size="14" fill="#F1F5FB" font-weight="600" text-anchor="start">Run  4F8C-21A6</text>
+<g transform="translate(468 29) scale(0.78)">
+<path d="M7 7H18V19H7Z M3 13H1V1H12V3" stroke="#A6B9CF" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<rect x="505" y="23" width="100" height="26" fill="#16363F" rx="13" stroke="none"/>
+<text x="555" y="40" font-size="12" fill="#5DE4CB" font-weight="600" text-anchor="middle">Completed</text>
+<rect x="1061" y="22" width="137" height="28" fill="#362F23" rx="14" stroke="none"/>
+<text x="1129.5" y="40" font-size="12" fill="#F4D267" font-weight="600" text-anchor="middle">Illustrative data</text>
+<rect x="1224" y="14" width="184" height="44" fill="#5DE4CB" rx="9" stroke="none"/>
+<g transform="translate(1247 27) scale(0.9)">
+<path d="M10 2V18M2 10H18" stroke="#08111F" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="1278" y="42" font-size="15" fill="#08111F" font-weight="700" text-anchor="start">Analyze files</text>
+<text x="248" y="126" font-size="30" fill="#F1F5FB" font-weight="650" text-anchor="start">Run overview</text>
+<text x="248" y="155" font-size="14" fill="#A6B9CF" font-weight="400" text-anchor="start">3 files analyzed across network, endpoint and cloud activity</text>
+<text x="1408" y="126" font-size="13" fill="#F1F5FB" font-weight="600" text-anchor="end">18 NOV 2026     /     08:00 – 14:00 UTC</text>
+<text x="1408" y="153" font-size="13" fill="#90A6BF" font-weight="400" text-anchor="end">Log timestamps</text>
+</g>
+<g id="RunMetrics">
+<rect x="248" y="182" width="275" height="134" fill="#101E31" rx="14" stroke="#263A51"/>
+<text x="269" y="213" font-size="14" fill="#A6B9CF" font-weight="500" text-anchor="start">Valid input rows</text>
+<rect x="469" y="198" width="34" height="34" fill="#17283E" rx="9" stroke="none"/>
+<g transform="translate(478 206) scale(0.85)">
+<path d="M2 10L7 15L18 4" stroke="#5DE4CB" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="269" y="259" font-size="32" fill="#F1F5FB" font-weight="650" text-anchor="start">127,900</text>
+<text x="269" y="292" font-size="13" fill="#90A6BF" font-weight="400" text-anchor="start">99.92% of uploaded rows</text>
+<rect x="543" y="182" width="275" height="134" fill="#101E31" rx="14" stroke="#263A51"/>
+<text x="564" y="213" font-size="14" fill="#A6B9CF" font-weight="500" text-anchor="start">Rejected rows</text>
+<rect x="764" y="198" width="34" height="34" fill="#17283E" rx="9" stroke="none"/>
+<g transform="translate(773 206) scale(0.85)">
+<path d="M1 4H19M4 10H16M8 16H12" stroke="#F4D267" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="564" y="259" font-size="32" fill="#F1F5FB" font-weight="650" text-anchor="start">100</text>
+<text x="564" y="292" font-size="13" fill="#F4D267" font-weight="400" text-anchor="start">View validation details  →</text>
+<rect x="838" y="182" width="275" height="134" fill="#101E31" rx="14" stroke="#263A51"/>
+<text x="859" y="213" font-size="14" fill="#A6B9CF" font-weight="500" text-anchor="start">Incidents</text>
+<rect x="1059" y="198" width="34" height="34" fill="#17283E" rx="9" stroke="none"/>
+<g transform="translate(1068 206) scale(0.85)">
+<path d="M10 1L20 18H0Z M10 7V11 M10 14V15" stroke="#69B8FF" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="859" y="259" font-size="32" fill="#F1F5FB" font-weight="650" text-anchor="start">18</text>
+<text x="859" y="292" font-size="13" fill="#90A6BF" font-weight="400" text-anchor="start">11 medium  ·  7 low</text>
+<rect x="1133" y="182" width="275" height="134" fill="#101E31" rx="14" stroke="#263A51"/>
+<text x="1154" y="213" font-size="14" fill="#A6B9CF" font-weight="500" text-anchor="start">Affected entities</text>
+<rect x="1354" y="198" width="34" height="34" fill="#17283E" rx="9" stroke="none"/>
+<g transform="translate(1363 206) scale(0.85)">
+<path d="M1 5L10 0L19 5V15L10 20L1 15Z M1 5L10 10L19 5 M10 10V20" stroke="#B5A2FF" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="1154" y="259" font-size="32" fill="#F1F5FB" font-weight="650" text-anchor="start">12</text>
+<text x="1154" y="292" font-size="13" fill="#90A6BF" font-weight="400" text-anchor="start">Distinct entities in incidents</text>
+</g>
+<g id="IncidentQueue">
+<rect x="248" y="336" width="763" height="432" fill="#101E31" rx="14" stroke="#263A51"/>
+<text x="269" y="373" font-size="18" fill="#F1F5FB" font-weight="600" text-anchor="start">Incident queue</text>
+<rect x="638" y="351" width="215" height="37" fill="#0B1525" rx="8" stroke="#263A51"/>
+<g transform="translate(651 362) scale(0.75)">
+<path d="M15 8A7 7 0 1 1 1 8A7 7 0 1 1 15 8M13 13L19 19" stroke="#90A6BF" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="678" y="375" font-size="13" fill="#90A6BF" font-weight="400" text-anchor="start">Search entity</text>
+<rect x="865" y="351" width="124" height="37" fill="#17283E" rx="8" stroke="#263A51"/>
+<g transform="translate(882 362) scale(0.75)">
+<path d="M1 4H19M4 10H16M8 16H12" stroke="#A6B9CF" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="909" y="375" font-size="13" fill="#F1F5FB" font-weight="500" text-anchor="start">Filters</text>
+<rect x="249" y="403" width="761" height="39" fill="#13243A" rx="0" stroke="none"/>
+<text x="269" y="428" font-size="11" fill="#A6B9CF" font-weight="650" text-anchor="start">SEVERITY</text>
+<text x="390" y="428" font-size="11" fill="#A6B9CF" font-weight="650" text-anchor="start">ENTITY</text>
+<text x="549" y="428" font-size="11" fill="#A6B9CF" font-weight="650" text-anchor="start">TACTIC</text>
+<text x="733" y="428" font-size="11" fill="#A6B9CF" font-weight="650" text-anchor="start">SOURCE</text>
+<text x="897" y="428" font-size="11" fill="#A6B9CF" font-weight="650" text-anchor="start">SCORE ↓</text>
+<rect x="269" y="456" width="89" height="26" fill="#372F23" rx="13" stroke="none"/>
+<text x="313.5" y="473" font-size="12" fill="#F4D267" font-weight="600" text-anchor="middle">Medium</text>
+<text x="390" y="474" font-size="14" fill="#F1F5FB" font-weight="550" text-anchor="start">192.0.2.24</text>
+<text x="549" y="474" font-size="13" fill="#A6B9CF" font-weight="400" text-anchor="start">Reconnaissance</text>
+<circle cx="737" cy="469" r="3.5" fill="#69B8FF"/>
+<text x="749" y="474" font-size="13" fill="#69B8FF" font-weight="500" text-anchor="start">NetFlow</text>
+<text x="900" y="474" font-size="14" fill="#F1F5FB" font-weight="600" text-anchor="start">49</text>
+<g transform="translate(971 462) scale(0.75)">
+<path d="M7 4L13 10L7 16" stroke="#90A6BF" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<path d="M269 496L990 496" stroke="#263A51" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="269" y="509" width="89" height="26" fill="#372F23" rx="13" stroke="none"/>
+<text x="313.5" y="526" font-size="12" fill="#F4D267" font-weight="600" text-anchor="middle">Medium</text>
+<text x="390" y="527" font-size="14" fill="#F1F5FB" font-weight="550" text-anchor="start">FIN-WS-07</text>
+<text x="549" y="527" font-size="13" fill="#A6B9CF" font-weight="400" text-anchor="start">Credential Access</text>
+<circle cx="737" cy="522" r="3.5" fill="#B5A2FF"/>
+<text x="749" y="527" font-size="13" fill="#B5A2FF" font-weight="500" text-anchor="start">SIEM / EDR</text>
+<text x="900" y="527" font-size="14" fill="#F1F5FB" font-weight="600" text-anchor="start">48</text>
+<g transform="translate(971 515) scale(0.75)">
+<path d="M7 4L13 10L7 16" stroke="#90A6BF" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<path d="M269 549L990 549" stroke="#263A51" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="269" y="562" width="89" height="26" fill="#372F23" rx="13" stroke="none"/>
+<text x="313.5" y="579" font-size="12" fill="#F4D267" font-weight="600" text-anchor="middle">Medium</text>
+<text x="390" y="580" font-size="14" fill="#F1F5FB" font-weight="550" text-anchor="start">audit-reader</text>
+<text x="549" y="580" font-size="13" fill="#A6B9CF" font-weight="400" text-anchor="start">Discovery</text>
+<circle cx="737" cy="575" r="3.5" fill="#5DE4CB"/>
+<text x="749" y="580" font-size="13" fill="#5DE4CB" font-weight="500" text-anchor="start">Cloud Entity</text>
+<text x="900" y="580" font-size="14" fill="#F1F5FB" font-weight="600" text-anchor="start">47</text>
+<g transform="translate(971 568) scale(0.75)">
+<path d="M7 4L13 10L7 16" stroke="#90A6BF" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<path d="M269 602L990 602" stroke="#263A51" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="269" y="615" width="89" height="26" fill="#372F23" rx="13" stroke="none"/>
+<text x="313.5" y="632" font-size="12" fill="#F4D267" font-weight="600" text-anchor="middle">Medium</text>
+<text x="390" y="633" font-size="14" fill="#F1F5FB" font-weight="550" text-anchor="start">HR-LAP-12</text>
+<text x="549" y="633" font-size="13" fill="#A6B9CF" font-weight="400" text-anchor="start">Defense Evasion</text>
+<circle cx="737" cy="628" r="3.5" fill="#B5A2FF"/>
+<text x="749" y="633" font-size="13" fill="#B5A2FF" font-weight="500" text-anchor="start">SIEM / EDR</text>
+<text x="900" y="633" font-size="14" fill="#F1F5FB" font-weight="600" text-anchor="start">46</text>
+<g transform="translate(971 621) scale(0.75)">
+<path d="M7 4L13 10L7 16" stroke="#90A6BF" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<path d="M269 655L990 655" stroke="#263A51" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="269" y="668" width="89" height="26" fill="#372F23" rx="13" stroke="none"/>
+<text x="313.5" y="685" font-size="12" fill="#F4D267" font-weight="600" text-anchor="middle">Medium</text>
+<text x="390" y="686" font-size="14" fill="#F1F5FB" font-weight="550" text-anchor="start">198.51.100.9</text>
+<text x="549" y="686" font-size="13" fill="#A6B9CF" font-weight="400" text-anchor="start">Impact</text>
+<circle cx="737" cy="681" r="3.5" fill="#69B8FF"/>
+<text x="749" y="686" font-size="13" fill="#69B8FF" font-weight="500" text-anchor="start">NetFlow</text>
+<text x="900" y="686" font-size="14" fill="#F1F5FB" font-weight="600" text-anchor="start">45</text>
+<g transform="translate(971 674) scale(0.75)">
+<path d="M7 4L13 10L7 16" stroke="#90A6BF" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<path d="M269 708L990 708" stroke="#263A51" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="269" y="744" font-size="13" fill="#90A6BF" font-weight="400" text-anchor="start">Showing 1–5 of 18 incidents</text>
+<text x="989" y="744" font-size="14" fill="#5DE4CB" font-weight="600" text-anchor="end">View all incidents  →</text>
+</g>
+<g id="Severity">
+<rect x="1031" y="336" width="377" height="200" fill="#101E31" rx="14" stroke="#263A51"/>
+<text x="1053" y="371" font-size="17" fill="#F1F5FB" font-weight="600" text-anchor="start">Severity</text>
+<text x="1386" y="371" font-size="13" fill="#A6B9CF" font-weight="400" text-anchor="end">18 incidents</text>
+<circle cx="1057" cy="401" r="4" fill="#FF7B86"/>
+<text x="1071" y="405" font-size="13" fill="#A6B9CF" font-weight="400" text-anchor="start">Critical</text>
+<rect x="1151" y="395" width="191" height="10" fill="#21344C" rx="5" stroke="none"/>
+<text x="1383" y="405" font-size="14" fill="#F1F5FB" font-weight="600" text-anchor="end">0</text>
+<circle cx="1057" cy="433" r="4" fill="#FFAC68"/>
+<text x="1071" y="437" font-size="13" fill="#A6B9CF" font-weight="400" text-anchor="start">High</text>
+<rect x="1151" y="427" width="191" height="10" fill="#21344C" rx="5" stroke="none"/>
+<text x="1383" y="437" font-size="14" fill="#F1F5FB" font-weight="600" text-anchor="end">0</text>
+<circle cx="1057" cy="465" r="4" fill="#F4D267"/>
+<text x="1071" y="469" font-size="13" fill="#A6B9CF" font-weight="400" text-anchor="start">Medium</text>
+<rect x="1151" y="459" width="191" height="10" fill="#21344C" rx="5" stroke="none"/>
+<rect x="1151" y="459" width="116.72222222222223" height="10" fill="#F4D267" rx="5" stroke="none"/>
+<text x="1383" y="469" font-size="14" fill="#F1F5FB" font-weight="600" text-anchor="end">11</text>
+<circle cx="1057" cy="497" r="4" fill="#91C5FF"/>
+<text x="1071" y="501" font-size="13" fill="#A6B9CF" font-weight="400" text-anchor="start">Low</text>
+<rect x="1151" y="491" width="191" height="10" fill="#21344C" rx="5" stroke="none"/>
+<rect x="1151" y="491" width="74.27777777777777" height="10" fill="#91C5FF" rx="5" stroke="none"/>
+<text x="1383" y="501" font-size="14" fill="#F1F5FB" font-weight="600" text-anchor="end">7</text>
+</g>
+<g id="LogSources">
+<rect x="1031" y="556" width="377" height="212" fill="#101E31" rx="14" stroke="#263A51"/>
+<text x="1053" y="591" font-size="17" fill="#F1F5FB" font-weight="600" text-anchor="start">Source coverage</text>
+<text x="1386" y="591" font-size="12" fill="#90A6BF" font-weight="400" text-anchor="end">Valid rows</text>
+<rect x="1052" y="613" width="34" height="34" fill="#17283E" rx="8" stroke="none"/>
+<g transform="translate(1060 621) scale(0.9)">
+<path d="M7 1H13V7H7Z M0 14H6V20H0Z M14 14H20V20H14Z M10 7V10H3V14 M10 10H17V14" stroke="#69B8FF" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="1100" y="629" font-size="14" fill="#F1F5FB" font-weight="550" text-anchor="start">NetFlow</text>
+<text x="1100" y="647" font-size="12" fill="#90A6BF" font-weight="400" text-anchor="start">50 rejected</text>
+<text x="1384" y="636" font-size="15" fill="#F1F5FB" font-weight="600" text-anchor="end">75,950</text>
+<rect x="1052" y="664" width="34" height="34" fill="#17283E" rx="8" stroke="none"/>
+<g transform="translate(1060 672) scale(0.9)">
+<path d="M1 2H19V15H1Z M10 15V19M6 19H14M4 9H7L9 6L11 12L13 9H16" stroke="#B5A2FF" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="1100" y="680" font-size="14" fill="#F1F5FB" font-weight="550" text-anchor="start">SIEM / EDR</text>
+<text x="1100" y="698" font-size="12" fill="#90A6BF" font-weight="400" text-anchor="start">20 rejected</text>
+<text x="1384" y="687" font-size="15" fill="#F1F5FB" font-weight="600" text-anchor="end">33,980</text>
+<rect x="1052" y="715" width="34" height="34" fill="#17283E" rx="8" stroke="none"/>
+<g transform="translate(1060 723) scale(0.9)">
+<path d="M5 16C-1 16 -1 8 5 8C6 0 16 1 16 9C22 10 21 16 16 16Z" stroke="#5DE4CB" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="1100" y="731" font-size="14" fill="#F1F5FB" font-weight="550" text-anchor="start">Cloud Entity</text>
+<text x="1100" y="749" font-size="12" fill="#90A6BF" font-weight="400" text-anchor="start">30 rejected</text>
+<text x="1384" y="738" font-size="15" fill="#F1F5FB" font-weight="600" text-anchor="end">17,970</text>
+</g>
+<g id="Activity">
+<rect x="248" y="788" width="1160" height="213" fill="#101E31" rx="14" stroke="#263A51"/>
+<text x="270" y="824" font-size="17" fill="#F1F5FB" font-weight="600" text-anchor="start">Flagged predictions</text>
+<text x="449" y="824" font-size="13" fill="#90A6BF" font-weight="400" text-anchor="start">Loaded rows  /  15 min intervals</text>
+<circle cx="990" cy="819" r="4" fill="#69B8FF"/>
+<text x="1003" y="824" font-size="13" fill="#A6B9CF" font-weight="400" text-anchor="start">NetFlow</text>
+<circle cx="1123" cy="819" r="4" fill="#B5A2FF"/>
+<text x="1136" y="824" font-size="13" fill="#A6B9CF" font-weight="400" text-anchor="start">SIEM / EDR</text>
+<circle cx="1256" cy="819" r="4" fill="#5DE4CB"/>
+<text x="1269" y="824" font-size="13" fill="#A6B9CF" font-weight="400" text-anchor="start">Cloud Entity</text>
+<text x="295" y="958" font-size="11" fill="#90A6BF" font-weight="400" text-anchor="end">0</text>
+<path d="M310 954L1380 954" stroke="#263A51" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="295" y="925" font-size="11" fill="#90A6BF" font-weight="400" text-anchor="end">10</text>
+<path d="M310 921L1380 921" stroke="#263A51" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="295" y="892" font-size="11" fill="#90A6BF" font-weight="400" text-anchor="end">20</text>
+<path d="M310 888L1380 888" stroke="#263A51" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="295" y="859" font-size="11" fill="#90A6BF" font-weight="400" text-anchor="end">30</text>
+<path d="M310 855L1380 855" stroke="#263A51" stroke-width="1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M332.29 934.20 L376.88 930.90 L421.46 917.70 L466.04 927.60 L510.63 930.90 L555.21 911.10 L599.79 871.50 L644.38 907.80 L688.96 917.70 L733.54 927.60 L778.13 930.90 L822.71 934.20 L867.29 927.60 L911.88 924.30 L956.46 901.20 L1001.04 881.40 L1045.63 914.40 L1090.21 930.90 L1134.79 934.20 L1179.38 914.40 L1223.96 904.50 L1268.54 914.40 L1313.13 924.30 L1357.71 914.40" stroke="#69B8FF" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M332.29 944.10 L376.88 937.50 L421.46 940.80 L466.04 944.10 L510.63 940.80 L555.21 927.60 L599.79 914.40 L644.38 924.30 L688.96 937.50 L733.54 940.80 L778.13 934.20 L822.71 930.90 L867.29 911.10 L911.88 924.30 L956.46 934.20 L1001.04 917.70 L1045.63 927.60 L1090.21 924.30 L1134.79 914.40 L1179.38 891.30 L1223.96 927.60 L1268.54 940.80 L1313.13 944.10 L1357.71 934.20" stroke="#B5A2FF" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M332.29 950.70 L376.88 950.70 L421.46 944.10 L466.04 947.40 L510.63 937.50 L555.21 944.10 L599.79 940.80 L644.38 947.40 L688.96 944.10 L733.54 947.40 L778.13 950.70 L822.71 947.40 L867.29 944.10 L911.88 937.50 L956.46 934.20 L1001.04 940.80 L1045.63 944.10 L1090.21 937.50 L1134.79 944.10 L1179.38 927.60 L1223.96 940.80 L1268.54 934.20 L1313.13 947.40 L1357.71 944.10" stroke="#5DE4CB" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="310" y="980" font-size="11" fill="#A6B9CF" font-weight="400" text-anchor="middle">08:00</text>
+<text x="488.33333333333337" y="980" font-size="11" fill="#A6B9CF" font-weight="400" text-anchor="middle">09:00</text>
+<text x="666.6666666666667" y="980" font-size="11" fill="#A6B9CF" font-weight="400" text-anchor="middle">10:00</text>
+<text x="845" y="980" font-size="11" fill="#A6B9CF" font-weight="400" text-anchor="middle">11:00</text>
+<text x="1023.3333333333334" y="980" font-size="11" fill="#A6B9CF" font-weight="400" text-anchor="middle">12:00</text>
+<text x="1201.6666666666665" y="980" font-size="11" fill="#A6B9CF" font-weight="400" text-anchor="middle">13:00</text>
+<text x="1380" y="980" font-size="11" fill="#A6B9CF" font-weight="400" text-anchor="middle">14:00</text>
+</g>
+</svg>

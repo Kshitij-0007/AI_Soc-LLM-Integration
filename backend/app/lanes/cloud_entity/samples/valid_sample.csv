@@ -1,6 +1,6 @@
-timestamp,principal_name,event_id,user_name,src_ip,label
-2023-01-01 00:00:01,PV01,EV001,admin,10.0.0.1,BENIGN
-2023-01-01 00:00:02,PV02,EV002,admin,10.0.0.2,BENIGN
-2023-01-01 00:00:03,PV03,EV003,admin,10.0.0.3,Initial Access
-2023-01-01 00:00:04,PV04,EV004,admin,10.0.0.4,Persistence
-2023-01-01 00:00:05,PV05,EV005,admin,10.0.0.5,Command and Control
+timestamp,principal_name,action,service,region,src_ip,identity_type,error_code
+2026-01-01T00:00:01Z,app,GetItem,dynamodb.amazonaws.com,us-east-1,192.0.2.1,AssumedRole,
+2026-01-01T00:01:02Z,app,GetItem,dynamodb.amazonaws.com,us-east-1,192.0.2.1,AssumedRole,
+2026-01-01T00:02:03Z,operator,CreateUser,iam.amazonaws.com,us-east-1,192.0.2.2,IAMUser,
+2026-01-01T00:02:04Z,operator,CreateAccessKey,iam.amazonaws.com,us-east-1,192.0.2.2,IAMUser,
+2026-01-01T00:15:00Z,app,ListBuckets,s3.amazonaws.com,us-east-1,192.0.2.1,AssumedRole,AccessDenied

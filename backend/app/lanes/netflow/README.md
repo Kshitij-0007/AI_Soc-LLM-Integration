@@ -1,5 +1,90 @@
 # NetFlow lane
 
+## Offline timing-diverse-v3 review
+
+The new model fits 226,343 primary CIC-IDS2017, CSE-CIC-IDS2018 and
+NF-ToN-IoT-v2 flows and 31,358 distinct supplemental flows. The latter
+come from the separate [UNSW-NB15 train.csv](https://huggingface.co/datasets/Mireu-Lab/UNSW-NB15/blob/3eb02c4a0a29866b7abcb5ef77c45cf4fcc8f6b0/train.csv)
+export without ports or flags. Its 82,332 rows include 44,585 with supported
+labels. We map Normal to BENIGN and Reconnaissance to PortScan, retain
+DoS, and remove repeated labeled inputs after float32 conversion. The
+Reconnaissance mapping is broader than a confirmed port scan.
+
+Each primary flow has one half-weight augmented view with duration scaled
+in log space and rates recomputed. That view omits peer context. Both
+views share a validation group. Only original flows contribute to reference
+statistics. This fit uses 150 rounds without CV. Scoring uses the same 35
+features and 0.5 threshold. No evaluation rows were used for fitting.
+
+| Reviewed data | family-diverse-v1 | timing-diverse-v3 |
+|---|---:|---:|
+| Five captures, accuracy across 45,326 supported rows | 86.45% | 94.78% |
+| Macro F1 across represented classes | 68.87% | 76.87% |
+| Attack detection | 62.08% | 88.80% |
+| Exact attack family | 9,100/14,851 | 13,069/14,851 |
+| Benign alerts | 389/30,475 | 582/30,475 |
+| DDoS recall | 1,927/7,337 | 5,977/7,337 |
+| DoS recall | 1,102/1,307 | 1,021/1,307 |
+| PortScan recall | 3,688/3,797 | 3,687/3,797 |
+| Web Attack recall | 2,383/2,409 | 2,384/2,409 |
+| Bot recall | 0/1 | 0/1 |
+| Brute Force recall | No examples | No examples |
+
+Of these rows, 29,237 had float32 feature vectors absent from original
+and augmented training. On that subset, accuracy rose from 80.40% to
+93.27%, attack recall from 21.02% to 77.55% and false alarms from
+0.82% to 1.70%. The new model assigned 5,407/6,997 attack families
+correctly. These captures informed development.
+
+**Keep offline.** Binary checks count all attack types. On UNSW-NB15
+`test.csv`, detection rose from 13 to 92,134 of 119,341 attacks.
+Benign alerts rose from 2,631 to 3,007 of 56,000 flows. The new version
+had 82.77% binary accuracy and got 18,461/22,755 supported attack families
+right. After filtering matching training feature vectors, 127,202 rows
+remained, with 71.43% detection and 6,917/9,335 supported attack families
+correct. The two partitions come from the same corpus.
+
+On NF-BoT-IoT, detection slipped from 10,622 to 10,612 of 11,728 attacks.
+False alarms rose from 146 to 149 of just 274 benign flows. See
+`outputs/evaluation/netflow/timing-diverse-v3/comparison.json` for raw
+counts, confusion matrices and the intermediate timing-only result.
+
+Reproduce from `backend` with the existing benchmark files and an unused
+version. The supplement download verifies its SHA-256 and reuses the file.
+
+```powershell
+python scripts/fetch_learning_checks.py --unsw-training-only
+$captures = "data/raw/netflow/real/public-100k"
+python -m app.lanes.netflow.train --data "$captures/train" "$captures/train-2018" "$captures/iot-train" --test-data "$captures/test" "$captures/final" "$captures/iot-test" --version timing-diverse-v3 --max-per-class 50000 --vary-duration --supplement data/raw/netflow/real/unsw-transfer/train.csv --cv-folds 0 --data-source "Public 100k capture split, training and test inventory in public-100k/sources.json"
+python scripts/evaluate_netflow.py binary --version timing-diverse-v3 --data "$captures/independent/unsw-nb15.csv" --label-column label
+python scripts/evaluate_netflow.py binary --version timing-diverse-v3 --data data/raw/netflow/real/exporter-captures/regression/NF-BoT-IoT-v1.csv --label-column Label
+```
+
+## Offline family-diverse-v1 review
+
+The 50,000 per-class cap retained 226,343 training flows. Three grouped
+folds were used. The same five public evaluation files as the previous
+benchmark yielded 45,326 supported flows. Accuracy reached 86.45%,
+macro-F1 68.87% and correct attack family 9,100/14,851. Binary detection
+was 62.08% with 1.28% false alarms. Keep this candidate offline.
+
+| Family | Precision | Recall | Support |
+|---|---:|---:|---:|
+| Bot | 0% | 0% | 1 |
+| Brute Force | unavailable | unavailable | 0 |
+| DDoS | 97.32% | 26.26% | 7,337 |
+| DoS | 92.84% | 84.32% | 1,307 |
+| PortScan | 93.32% | 97.13% | 3,797 |
+| Web Attack | 95.90% | 98.92% | 2,409 |
+
+Reproduce from `backend` using the prepared public-100k captures and
+an unused version. These captures have already informed model selection.
+
+```powershell
+$captures = "data/raw/netflow/real/public-100k"
+python -m app.lanes.netflow.train --data "$captures/train" "$captures/train-2018" "$captures/iot-train" --test-data "$captures/test" "$captures/final" "$captures/iot-test" --version family-diverse-v1 --max-per-class 50000 --no-augment --cv-folds 3 --data-source "Public 100k capture split, training and test inventory in public-100k/sources.json"
+```
+
 One prediction per network flow. Owner: King.
 
 ## Accepted inputs

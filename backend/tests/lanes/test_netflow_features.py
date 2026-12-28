@@ -5,8 +5,34 @@ import pandas as pd
 import pytest
 
 from app.core.validator import validate
-from app.lanes.netflow.features import FEATURE_COLUMNS, build_features, compute_features
-from app.lanes.netflow.train import LabeledSet, canonical_label
+from app.lanes.netflow.features import (
+    FEATURE_COLUMNS,
+    OPTIONAL_FEATURE_GROUPS,
+    build_features,
+    compute_features,
+)
+from app.lanes.netflow.train import (
+    LabeledSet,
+    _supplemental_flows,
+    augment_missing_groups,
+    canonical_label,
+)
+
+
+def test_supplement_deduplicates_at_model_precision_and_ignores_capture_names():
+    rows = LabeledSet(
+        X=pd.DataFrame({"duration": [1.0, 1.0 + 1e-9, 2.0, 2.0]}),
+        y=pd.Series(["BENIGN", "BENIGN", "DoS", "DoS"]),
+        timestamp=pd.Series(pd.date_range("2020-01-01", periods=4)),
+        source_file=pd.Series(["primary", "extra", "extra", "extra"]),
+    )
+    primary = rows.subset(rows.source_file.eq("primary"))
+    extra = rows.subset(rows.source_file.eq("extra"))
+    selected = _supplemental_flows(primary, extra)
+    assert selected.y.tolist() == ["DoS"]
+    assert selected.X.duration.tolist() == [2.0]
+    with pytest.raises(ValueError, match="no new labeled"):
+        _supplemental_flows(rows, extra)
 
 
 def test_exact_training_sample_keeps_rare_class_and_removes_duplicates():
@@ -49,6 +75,32 @@ def _flows() -> pd.DataFrame:
         }
     )
     return pd.DataFrame(rows)
+
+
+def test_duration_augmentation_preserves_counts_and_keeps_pairs_together():
+    flows = _flows()
+    flows.loc[0, "flow_duration_ms"] = 0
+    flows.loc[1, "flow_duration_ms"] = np.nan
+    original = compute_features(flows)
+    groups = np.arange(len(original))
+    augmented, weights, folds, reference = augment_missing_groups(
+        original, groups, vary_duration=True
+    )
+    pd.testing.assert_frame_equal(augmented.loc[reference], original, check_dtype=False)
+    view = augmented.loc[~reference].reset_index(drop=True)
+    assert view[OPTIONAL_FEATURE_GROUPS["context"]].isna().all().all()
+    assert (weights[~reference] < weights[reference]).all()
+    np.testing.assert_array_equal(folds[reference], folds[~reference])
+    assert np.isnan(view.log_duration_ms.iloc[1])
+    assert view.log_duration_ms.iloc[0] == 0
+    assert not view.log_duration_ms.equals(original.log_duration_ms)
+    seconds = np.expm1(view.log_duration_ms).clip(lower=1) / 1000
+    for unit in ("packets", "bytes"):
+        count = flows[f"total_fwd_{unit}"] + flows[f"total_bwd_{unit}"]
+        rate = np.expm1(view[f"log_{unit}_per_second"])
+        np.testing.assert_allclose(rate, count / seconds, rtol=1e-5)
+    repeat = augment_missing_groups(original, groups, vary_duration=True)[0]
+    pd.testing.assert_frame_equal(augmented, repeat)
 
 
 def test_feature_order_is_fixed():

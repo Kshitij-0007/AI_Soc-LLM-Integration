@@ -16,10 +16,11 @@ CIC = (
     "https://huggingface.co/datasets/baalajimaestro/CICDDoS2019/resolve/"
     "1b3677ee26ba69caa5a9c1ba91cc75cec7ad976e/"
 )
-UNSW = (
+UNSW_ROOT = (
     "https://huggingface.co/datasets/Mireu-Lab/UNSW-NB15/resolve/"
-    "3eb02c4a0a29866b7abcb5ef77c45cf4fcc8f6b0/test.csv"
+    "3eb02c4a0a29866b7abcb5ef77c45cf4fcc8f6b0/"
 )
+UNSW = UNSW_ROOT + "test.csv"
 
 
 def sample(remote):
@@ -55,6 +56,11 @@ def download_unsw():
         return stream.read(32293019)
 
 
+def download_unsw_training() -> bytes:
+    with urlopen(UNSW_ROOT + "train.csv", timeout=90) as stream:
+        return stream.read(15_380_801)
+
+
 def bot_regression_sample(entry):
     # Store one row in fifty from the frozen public benchmark. The original
     # CSV digest is checked before the label-independent sample is drawn.
@@ -77,7 +83,19 @@ def bot_regression_sample(entry):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--replay-root", type=Path, default=BASE / "public-100k")
+    parser.add_argument(
+        "--unsw-training-only",
+        action="store_true",
+        help="Fetch just the separate UNSW training partition for sparse exports.",
+    )
     args = parser.parse_args()
+    if args.unsw_training_only:
+        ensure(
+            BASE / "unsw-transfer/train.csv",
+            "734fe6642edf758f7c94d7d9149426b49d202fe8e7bf0bef47392489c3c0a559",
+            download_unsw_training,
+        )
+        raise SystemExit
     exporter_manifest = BASE.parents[3] / "configs/netflow_exporter_captures.json"
     for entry in json.loads(exporter_manifest.read_text(encoding="utf-8")):
         ensure(

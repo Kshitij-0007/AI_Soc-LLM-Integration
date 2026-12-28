@@ -12,8 +12,7 @@ file), and only then are rows sampled per class.
 Evaluation (headline numbers in metrics.json):
 
 * ``--test-data`` given: the model is scored on those files only. Use a
-  different dataset or network here; this is the number that predicts how
-  the model behaves on new CSVs.
+  different dataset or network and check for repeated flow patterns.
 * otherwise: per file and class, the latest ``--holdout-share`` of flows by
   time are held out. This avoids the leak of a random row split, but it is
   still the same network, so expect lower scores on other networks.
@@ -23,7 +22,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -55,6 +53,9 @@ EXACT_LABELS = {
 
 AUGMENT_DROP_PROBABILITY = 0.3
 AUGMENT_WEIGHT = 0.25
+# Explore millisecond bursts and long flows, bounded by the capture maximum.
+LOG_DURATION_SPREAD = 10.0
+TIMING_VIEW_WEIGHT = 0.5
 TIME_BLOCK = "5min"
 
 
@@ -303,8 +304,10 @@ def augment_missing_groups(
     X: pd.DataFrame,
     groups: np.ndarray,
     seed: int = SEED,
+    *,
+    vary_duration: bool = False,
 ) -> tuple[pd.DataFrame, np.ndarray, np.ndarray, np.ndarray]:
-    """Append one low-weight copy of every row with random feature groups blanked.
+    """Append one low-weight training view, keeping each pair in the same fold.
 
     Teaches the model to cope with exporters that lack flags, timestamps/IPs
     (context) or ports. Returns augmented X, weights, CV groups and a mask of
@@ -313,15 +316,51 @@ def augment_missing_groups(
     from app.lanes.netflow.features import OPTIONAL_FEATURE_GROUPS
 
     rng = np.random.default_rng(seed)
-    copy = X.copy()
-    for columns in OPTIONAL_FEATURE_GROUPS.values():
-        mask = rng.random(len(copy)) < AUGMENT_DROP_PROBABILITY
-        copy.loc[mask, columns] = np.nan
+    weight = AUGMENT_WEIGHT
+    if vary_duration:
+        copy = _timing_view(X, rng)
+        weight = TIMING_VIEW_WEIGHT
+    else:
+        copy = X.copy()
+        for columns in OPTIONAL_FEATURE_GROUPS.values():
+            mask = rng.random(len(copy)) < AUGMENT_DROP_PROBABILITY
+            copy.loc[mask, columns] = np.nan
     augmented = pd.concat([X, copy], ignore_index=True)
-    weights = np.concatenate([np.ones(len(X)), np.full(len(copy), AUGMENT_WEIGHT)])
+    weights = np.concatenate([np.ones(len(X)), np.full(len(copy), weight)])
     cv_groups = np.concatenate([groups, groups])
     original = np.concatenate([np.ones(len(X), bool), np.zeros(len(copy), bool)])
     return augmented, weights, cv_groups, original
+
+
+def _timing_view(X: pd.DataFrame, rng: np.random.Generator) -> pd.DataFrame:
+    """Model a flow exported without peers and under a different traffic rate."""
+    from app.lanes.netflow.features import MIN_DURATION_MS, OPTIONAL_FEATURE_GROUPS
+
+    view = X.astype("float32").copy()
+    view[OPTIONAL_FEATURE_GROUPS["context"]] = np.nan
+    duration = np.expm1(view.log_duration_ms)
+    factor = np.exp(rng.uniform(-LOG_DURATION_SPREAD, LOG_DURATION_SPREAD, len(view)))
+    scaled = (duration * factor).clip(upper=duration.max())
+    # Keep the original packet and byte totals and the scorer's rate floor.
+    for name in ("log_packets_per_second", "log_bytes_per_second"):
+        total = np.expm1(view[name]) * duration.clip(lower=MIN_DURATION_MS)
+        view[name] = np.log1p(total / scaled.clip(lower=MIN_DURATION_MS))
+    view["log_duration_ms"] = np.log1p(scaled)
+    return view
+
+
+def _supplemental_flows(
+    primary: LabeledSet, extra: LabeledSet
+) -> LabeledSet:
+    """Retain distinct labeled examples at the precision used by the booster."""
+    def signatures(data: LabeledSet) -> pd.DataFrame:
+        return data.X.astype("float32").assign(_label=data.y)
+
+    combined = pd.concat([signatures(primary), signatures(extra)], ignore_index=True)
+    keep = ~combined.duplicated().to_numpy()[len(primary):]
+    if not keep.any():
+        raise ValueError("Supplement has no new labeled flow patterns.")
+    return extra.subset(keep)
 
 
 def main(
@@ -334,10 +373,17 @@ def main(
     cv_folds: int = 3,
     data_source: str | None = None,
     training_rows: int | None = None,
+    vary_duration: bool = False,
+    supplement: Path | None = None,
 ) -> dict:
     from app.lanes.netflow.features import FEATURE_SET_VERSION
 
-    check_capture_files(data_paths, test_paths or [])
+    if vary_duration and not augment:
+        raise ValueError("Duration variation requires augmentation.")
+    if supplement and (not test_paths or training_rows is not None):
+        raise ValueError("Supplement needs separate tests and no exact row count.")
+    captures = [*data_paths, supplement] if supplement else data_paths
+    check_capture_files(captures, test_paths or [])
     spec = load_spec()
     print(f"[1/4] Loading training data from {len(data_paths)} path(s)...", flush=True)
     data = load_labeled_features(data_paths, spec, max_per_class)
@@ -381,12 +427,38 @@ def main(
     reference = np.ones(len(train), bool)
     y = train.y
     if augment:
-        X, weights, groups, reference = augment_missing_groups(train.X, groups)
+        X, weights, groups, reference = augment_missing_groups(
+            train.X, groups, vary_duration=vary_duration
+        )
         y = pd.concat([train.y, train.y], ignore_index=True)
 
-    print(f"[3/4] Training on {len(X):,} rows x {X.shape[1]} features...", flush=True)
     sources = data_source or ", ".join(sorted(train.source_file.unique()))
     notes = [f"NetFlow feature set {FEATURE_SET_VERSION}"]
+    if supplement:
+        extra = _supplemental_flows(
+            train, load_labeled_features([supplement], spec, max_per_class)
+        )
+        # Sparse exports already lack context. Keep their measured timing and
+        # separate their CV groups from the augmented capture pairs.
+        boundary = len(train)
+        X = pd.concat([train.X, extra.X, X.iloc[boundary:]], ignore_index=True)
+        y = pd.concat([train.y, extra.y, y.iloc[boundary:]], ignore_index=True)
+        weights = np.insert(weights, boundary, np.ones(len(extra)))
+        extra_groups = time_block_groups(extra) + groups.max() + 1
+        groups = np.insert(groups, boundary, extra_groups)
+        reference = np.insert(reference, boundary, np.ones(len(extra), dtype=bool))
+        sources += f", {supplement.name}"
+        notes.append(
+            f"Added {len(extra)} distinct unaugmented flows from {supplement.name}: "
+            f"{extra.y.value_counts().to_dict()}"
+        )
+    print(f"[3/4] Training on {len(X):,} rows x {X.shape[1]} features...", flush=True)
+    if vary_duration:
+        notes.append(
+            f"{len(train)} original flows plus paired context-free timing views, "
+            f"log spread {LOG_DURATION_SPREAD}, weight {TIMING_VIEW_WEIGHT}, "
+            f"seed {SEED}"
+        )
     if max_per_class:
         notes.append(f"Rows capped at {max_per_class} per class")
     if training_rows is not None:
@@ -406,7 +478,6 @@ def main(
         feature_set_version=FEATURE_SET_VERSION,
         attack_threshold=0.5,
         reference_rows=reference,
-        n_jobs=os.cpu_count(),
         cv_folds=cv_folds,
         notes=notes,
     )
@@ -463,6 +534,16 @@ def _parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--data-source", default=None)
     parser.add_argument(
+        "--supplement", type=Path,
+        help="Additional labeled training capture, deduplicated without augmentation.",
+    )
+    augmentation = parser.add_mutually_exclusive_group()
+    augmentation.add_argument(
+        "--vary-duration",
+        action="store_true",
+        help="Train with context-free views at varied rates in place of random masks.",
+    )
+    augmentation.add_argument(
         "--no-augment",
         action="store_true",
         help="Disable missing-feature-group augmentation.",
@@ -482,4 +563,6 @@ if __name__ == "__main__":
         cv_folds=args.cv_folds,
         data_source=args.data_source,
         training_rows=args.training_rows,
+        vary_duration=args.vary_duration,
+        supplement=args.supplement,
     )

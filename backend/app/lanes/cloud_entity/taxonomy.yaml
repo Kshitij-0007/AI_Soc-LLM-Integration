@@ -1,7 +1,7 @@
 lane_id: cloud_entity
 classes:
-  BENIGN:      {unified_class: Benign, tactic: None, mitre: [], weight: 0.0}
-  Initial Access: {unified_class: "Initial Access", tactic: Initial Access, mitre: [T1190], weight: 0.9}
-  Persistence: {unified_class: "Persistence", tactic: Persistence, mitre: [T1548], weight: 0.8}
-  Command and Control: {unified_class: "Command and Control", tactic: Command and Control, mitre: [T1071], weight: 0.9}
-  Exfiltration: {unified_class: "Exfiltration", tactic: Exfiltration, mitre: [T1041], weight: 0.85}
+  BENIGN: {unified_class: Benign, tactic: None, mitre: [], weight: 0.0}
+  Discovery: {unified_class: "Discovery: Cloud resources", tactic: Discovery, mitre: [T1580, T1619], weight: 0.5}
+  Persistence: {unified_class: "Persistence: Cloud access", tactic: Persistence, mitre: [T1098.001, T1136.003], weight: 0.85}
+  Exfiltration: {unified_class: "Exfiltration: Cloud data", tactic: Exfiltration, mitre: [T1537], weight: 0.9}
+  Impact: {unified_class: "Impact: Cloud data modification", tactic: Impact, mitre: [T1485, T1486, T1490], weight: 0.95}

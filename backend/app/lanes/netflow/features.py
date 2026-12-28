@@ -107,7 +107,7 @@ OPTIONAL_FEATURE_GROUPS = {
 
 # Placeholder strings written by the validator for absent optional columns.
 _MISSING_LABELS = {"", "unknown", "nan", "none", "null", "<na>"}
-_MIN_DURATION_S = 0.001
+MIN_DURATION_MS = 1.0
 
 
 def _numeric(df: pd.DataFrame, column: str) -> pd.Series:
@@ -221,7 +221,7 @@ def compute_features(df: pd.DataFrame) -> pd.DataFrame:
     duration_ms = _numeric(df, "flow_duration_ms").clip(lower=0)
     packets = fwd_packets + bwd_packets
     total_bytes = fwd_bytes + bwd_bytes
-    seconds = (duration_ms / 1000.0).clip(lower=_MIN_DURATION_S)
+    seconds = duration_ms.clip(lower=MIN_DURATION_MS) / 1000.0
 
     features = pd.DataFrame(index=df.index)
     features["log_duration_ms"] = _log(duration_ms)

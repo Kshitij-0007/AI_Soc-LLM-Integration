@@ -189,6 +189,21 @@ def _holdout_metrics(
     return metrics
 
 
+def _training_params(
+    num_classes: int, device: str, n_jobs: int | None, max_depth: int | None
+) -> dict:
+    depth = BASE_PARAMS["max_depth"] if max_depth is None else max_depth
+    if depth < 1:
+        raise ValueError("Tree depth must be positive.")
+    return {
+        **BASE_PARAMS,
+        "device": device,
+        "num_class": num_classes,
+        "nthread": n_jobs or xgb_threads(),
+        "max_depth": depth,
+    }
+
+
 def train_and_save(
     ff: FeatureFrame,
     lane_id: str,
@@ -208,6 +223,7 @@ def train_and_save(
     decision_validation: dict | None = None,
     max_fpr: float = 0.01,
     device: str = "cpu",
+    max_depth: int | None = None,
 ) -> dict:
     """Train, evaluate and persist an XGBoost classification model.
 
@@ -255,12 +271,7 @@ def train_and_save(
     # would block almost every split.
     sample_weights = sample_weights / sample_weights.mean()
 
-    params = {
-        **BASE_PARAMS,
-        "device": device,
-        "num_class": num_classes,
-        "nthread": n_jobs or xgb_threads(),
-    }
+    params = _training_params(num_classes, device, n_jobs, max_depth)
 
     folds = []
     best_rounds = []
